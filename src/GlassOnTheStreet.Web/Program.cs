@@ -90,6 +90,7 @@ builder.Services.AddSingleton<IStPaulBlockIndex, StPaulBlockIndex>();
 
 // Which city, if either, a resident report is in: Minneapolis's wards and St. Paul's district councils.
 builder.Services.AddSingleton<ICityLocator, CityLocator>();
+builder.Services.AddSingleton<IStPaulCouncil, StPaulCouncil>();
 
 builder.Services.AddHttpClient<IStPaulIncidentImportService, StPaulIncidentImportService>(client =>
 {

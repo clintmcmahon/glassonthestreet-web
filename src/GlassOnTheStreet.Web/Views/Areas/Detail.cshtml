@@ -3,6 +3,7 @@
 @using GlassOnTheStreet.Web.Services
 @inject IConfiguration Configuration
 @inject GlassOnTheStreet.Web.Services.IWardService WardService
+@inject GlassOnTheStreet.Web.Services.IStPaulCouncil StPaulCouncil
 @model GlassOnTheStreet.Web.Services.AreaPageData
 @{
     var baseUrl = (Configuration["Site:BaseUrl"] ?? $"{Context.Request.Scheme}://{Context.Request.Host}").TrimEnd('/');
@@ -115,7 +116,19 @@
         }
     </div>
 
-    @* Council members are Minneapolis's (Data/wards-2022.json); St. Paul's aren't on the site yet. *@
+    @* Minneapolis's council members come from Data/wards-2022.json, St. Paul's from Data/stpaul-council.json. *@
+    @if (isStPaul && isWard && Model.Ward is { } stPaulWard && StPaulCouncil.Find(stPaulWard) is { } member)
+    {
+        <aside class="council-card" aria-label="Council member for @Model.Name">
+            <div class="council-card-title">@member.Title @member.Name</div>
+            <div class="council-card-body">
+                represents @Model.Name on the Saint Paul City Council.
+                Office <a href="tel:+1@(member.Phone.Replace("-", ""))">@member.Phone</a>
+                &middot; <a href="@member.PageUrl" rel="noopener">Ward page and contact</a>
+            </div>
+            <div class="council-card-source">City of Saint Paul, checked @DateOnly.Parse(StPaulCouncil.RetrievedOn).ToString("MMM d, yyyy", CultureInfo.InvariantCulture). Council members change after elections.</div>
+        </aside>
+    }
     @if (!isStPaul && isWard && Model.Ward is { } councilWard && WardService.Find(councilWard) is { } council)
     {
         <aside class="council-card" aria-label="Council member for @Model.Name">
