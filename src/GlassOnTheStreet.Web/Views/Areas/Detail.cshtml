@@ -3,7 +3,7 @@
 @using GlassOnTheStreet.Web.Services
 @inject IConfiguration Configuration
 @inject GlassOnTheStreet.Web.Services.IWardService WardService
-@inject GlassOnTheStreet.Web.Services.IStPaulCouncil StPaulCouncil
+@inject GlassOnTheStreet.Web.Services.IStPaulWards StPaulWards
 @model GlassOnTheStreet.Web.Services.AreaPageData
 @{
     var baseUrl = (Configuration["Site:BaseUrl"] ?? $"{Context.Request.Scheme}://{Context.Request.Host}").TrimEnd('/');
@@ -116,8 +116,8 @@
         }
     </div>
 
-    @* Minneapolis's council members come from Data/wards-2022.json, St. Paul's from Data/stpaul-council.json. *@
-    @if (isStPaul && isWard && Model.Ward is { } stPaulWard && StPaulCouncil.Find(stPaulWard) is { } member)
+    @* Minneapolis's council members come from Data/wards-2022.json, St. Paul's from Data/stpaul-council.json (via IStPaulWards). *@
+    @if (isStPaul && isWard && Model.Ward is { } stPaulWard && StPaulWards.Find(stPaulWard) is { } member)
     {
         <aside class="council-card" aria-label="Council member for @Model.Name">
             <div class="council-card-title">@member.Title @member.Name</div>
@@ -126,7 +126,7 @@
                 Office <a href="tel:+1@(member.Phone.Replace("-", ""))">@member.Phone</a>
                 &middot; <a href="@member.PageUrl" rel="noopener">Ward page and contact</a>
             </div>
-            <div class="council-card-source">City of Saint Paul, checked @DateOnly.Parse(StPaulCouncil.RetrievedOn).ToString("MMM d, yyyy", CultureInfo.InvariantCulture). Council members change after elections.</div>
+            <div class="council-card-source">City of Saint Paul, checked @DateOnly.Parse(StPaulWards.RetrievedOn).ToString("MMM d, yyyy", CultureInfo.InvariantCulture). Council members change after elections.</div>
         </aside>
     }
     @if (!isStPaul && isWard && Model.Ward is { } councilWard && WardService.Find(councilWard) is { } council)

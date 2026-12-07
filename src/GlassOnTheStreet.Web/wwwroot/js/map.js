@@ -456,9 +456,10 @@
   }
 
   // ---------- ward overlay ----------
-  // The 13 council wards with each ward's council member, from /api/wards (the city's own boundaries and
-  // member pages). Hover for the member's name, click for how to reach them. Offense counts follow the
-  // map's current filter, from the summary's per-ward counts.
+  // Both cities' council wards (Minneapolis's 13, St. Paul's 7) with each ward's council member, from
+  // /api/wards?city=all (the cities' own boundaries and member pages). Ward numbers repeat across the cities, so
+  // features are told apart by their "key" ("st-paul-1"). Hover for the member's name, click for how to reach them.
+  // Counts follow the map's current filter, from the summary's per-ward counts, which are the page city's.
 
   var wardsLoading = null;
   var wardProps = {};
@@ -466,16 +467,16 @@
   var wardCounts = {};
   var summaryLoaded = false;
   var wardHoverPopup = null;
-  var wardHoverNumber = null;
+  var wardHoverKey = null; // "st-paul-1"
   var WARD_LAYERS = ["wards-fill", "wards-hover", "wards-line", "wards-hover-line", "ward-labels"];
 
   function loadWards() {
     if (!wardsLoading) {
-      wardsLoading = fetch("/api/wards")
+      wardsLoading = fetch("/api/wards?city=all")
         .then(function (r) { if (!r.ok) throw new Error("wards " + r.status); return r.json(); })
         .then(function (geojson) {
           wardsMeta = geojson.meta;
-          geojson.features.forEach(function (f) { wardProps[f.properties.ward] = f.properties; });
+          geojson.features.forEach(function (f) { wardProps[f.properties.key] = f.properties; });
           addWardLayers(geojson);
           wireWards(); // handlers need the layers to exist
         })
@@ -491,7 +492,7 @@
       data: {
         type: "FeatureCollection",
         features: geojson.features.map(function (f) {
-          return { type: "Feature", properties: { ward: f.properties.ward }, geometry: { type: "Point", coordinates: [f.properties.labelLng, f.properties.labelLat] } };
+          return { type: "Feature", properties: { ward: f.properties.ward, key: f.properties.key }, geometry: { type: "Point", coordinates: [f.properties.labelLng, f.properties.labelLat] } };
         })
       }
     });
@@ -500,7 +501,7 @@
     var before = map.getLayer("blocks-heat") ? "blocks-heat" : undefined;
     var BLUE = "#2a78d6";
     var DEEP = "#1d4f91";
-    var none = ["==", ["get", "ward"], -1];
+    var none = ["==", ["get", "key"], ""];
 
     // Nearly transparent but present, so the whole ward is hoverable and clickable.
     map.addLayer({ id: "wards-fill", type: "fill", source: "wards", paint: { "fill-color": BLUE, "fill-opacity": 0.02 } }, before);
@@ -528,55 +529,61 @@
   }
 
   function hideWardHover() {
-    wardHoverNumber = null;
+    wardHoverKey = null;
     if (wardHoverPopup) { wardHoverPopup.remove(); wardHoverPopup = null; }
     if (map.getLayer("wards-hover")) {
-      var none = ["==", ["get", "ward"], -1];
+      var none = ["==", ["get", "key"], ""];
       map.setFilter("wards-hover", none);
       map.setFilter("wards-hover-line", none);
     }
   }
 
-  function wardCountLine(n) {
-    // The overlay is Minneapolis's wards; on the St. Paul page the summary's ward counts are St. Paul's, so none is shown.
-    if (!summaryLoaded || CITY !== "minneapolis") return "";
-    return '<div class="mp-big">' + fmt(wardCounts[n] || 0) + " <span>" + esc(scopeNoun()) + "</span></div>" +
-      '<div class="mp-foot">' + esc(periodText("minneapolis")) + ", MPD data</div>";
+  function wardCountLine(p) {
+    // The summary's per-ward counts are the page city's, so the other city's wards show no count.
+    if (!summaryLoaded || p.city !== CITY) return "";
+    var m = cityMeta(CITY);
+    return '<div class="mp-big">' + fmt(wardCounts[p.ward] || 0) + " <span>" + esc(scopeNoun()) + "</span></div>" +
+      '<div class="mp-foot">' + esc(periodText(CITY)) + ", " + esc(m ? m.source : "MPD data") + "</div>";
   }
 
-  function wardCard(n, full) {
-    var p = wardProps[n];
+  function wardCard(key, full) {
+    var p = wardProps[key];
     if (!p) return "";
-    var html = '<div class="mp-title">Ward ' + esc(n) + "</div>" +
+    var city = wardsMeta && wardsMeta.cities ? wardsMeta.cities[p.city] : null;
+    var html = '<div class="mp-title">Ward ' + esc(p.ward) + (city ? ", " + esc(city.name) : "") + "</div>" +
       '<div class="mp-sub">' + esc(p.title) + " " + esc(p.name) + "</div>" +
-      wardCountLine(n);
+      wardCountLine(p);
     if (!full) return html + '<div class="mp-foot">Click for contact details</div>';
 
     var tel = "tel:+1" + String(p.phone).replace(/\D/g, "");
+    // St. Paul's ward pages hold their own contact section, so they have no separate contact form.
+    var contact = p.contactUrl
+      ? '<a href="' + esc(p.contactUrl) + '" target="_blank" rel="noopener">Contact form</a> &middot; ' +
+        '<a href="' + esc(p.pageUrl) + '" target="_blank" rel="noopener">City page</a>'
+      : '<a href="' + esc(p.pageUrl) + '" target="_blank" rel="noopener">Ward page and contact</a>';
+    var source = p.city === "st-paul" ? "City of Saint Paul" : "City of Minneapolis";
     return html +
       '<div class="mp-links mp-contact">' +
-      'Office <a href="' + esc(tel) + '">' + esc(p.phone) + "</a><br>" +
-      '<a href="' + esc(p.contactUrl) + '" target="_blank" rel="noopener">Contact form</a> &middot; ' +
-      '<a href="' + esc(p.pageUrl) + '" target="_blank" rel="noopener">City page</a><br>' +
-      '<a href="' + esc(p.statsUrl) + '">Crime statistics for Ward ' + esc(n) + "</a></div>" +
-      '<div class="mp-foot">City of Minneapolis' + (wardsMeta ? ", checked " + esc(shortDate(wardsMeta.retrievedOn, true)) : "") + ". Council members change after elections.</div>";
+      'Office <a href="' + esc(tel) + '">' + esc(p.phone) + "</a><br>" + contact + "<br>" +
+      '<a href="' + esc(p.statsUrl) + '">Crime statistics for Ward ' + esc(p.ward) + "</a></div>" +
+      '<div class="mp-foot">' + source + (city ? ", checked " + esc(shortDate(city.retrievedOn, true)) : "") + ". Council members change after elections.</div>";
   }
 
   function wireWards() {
     map.on("mousemove", "wards-fill", function (e) {
       if (pointFeaturesAt(e.point).length) { hideWardHover(); return; }
       if (!e.features || !e.features.length) return;
-      var n = Number(e.features[0].properties.ward);
+      var key = e.features[0].properties.key;
       map.getCanvas().style.cursor = "pointer";
-      if (n !== wardHoverNumber) {
+      if (key !== wardHoverKey) {
         hideWardHover();
-        wardHoverNumber = n;
-        var same = ["==", ["get", "ward"], n];
+        wardHoverKey = key;
+        var same = ["==", ["get", "key"], key];
         map.setFilter("wards-hover", same);
         map.setFilter("wards-hover-line", same);
         wardHoverPopup = new GL.Popup({ closeButton: false, closeOnClick: false, closeOnMove: false, offset: 14, maxWidth: popupWidth(280), className: "map-hover" })
           .setLngLat(e.lngLat)
-          .setHTML(wardCard(n, false))
+          .setHTML(wardCard(key, false))
           .addTo(map);
       } else if (wardHoverPopup) {
         wardHoverPopup.setLngLat(e.lngLat);
@@ -590,9 +597,9 @@
 
     map.on("click", "wards-fill", function (e) {
       if (pointFeaturesAt(e.point).length || !e.features || !e.features.length) return;
-      var n = Number(e.features[0].properties.ward);
+      var key = e.features[0].properties.key;
       hideWardHover();
-      openSticky([e.lngLat.lng, e.lngLat.lat], wardCard(n, true), false);
+      openSticky([e.lngLat.lng, e.lngLat.lat], wardCard(key, true), false);
     });
   }
 
