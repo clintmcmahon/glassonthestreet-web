@@ -269,10 +269,11 @@ public class StPaulAreaPageTests : IAsyncLifetime
         Assert.DoesNotContain("/embed/year-bars", html);
         Assert.DoesNotContain("Per 1,000 residents", html);
         Assert.DoesNotContain("/og/neighborhood/", html);
+        Assert.DoesNotContain("council-card", html); // district pages have no council member
     }
 
     [Fact]
-    public async Task WardPage_CountsStPaulsWardOnly_WithoutAMinneapolisCouncilMember()
+    public async Task WardPage_CountsStPaulsWardOnly_WithStPaulsCouncilMember()
     {
         var (status, html) = await GetAsync("/st-paul/wards/2");
 
@@ -281,13 +282,18 @@ public class StPaulAreaPageTests : IAsyncLifetime
         Assert.Contains("<strong>1</strong> theft from auto", html);
         Assert.Contains("Districts in Ward 2", html);
         Assert.Contains("href=\"/st-paul/neighborhoods/west-seventh\"", html);
-        Assert.DoesNotContain("council-card", html);
+        Assert.Contains("Council President Rebecca Noecker", html);
+        Assert.Contains("represents Ward 2 on the Saint Paul City Council", html);
+        Assert.Contains("href=\"tel:+16512668620\"", html);
+        Assert.Contains("City of Saint Paul, checked Dec 7, 2026", html);
         Assert.DoesNotContain("Minneapolis City Council", html);
 
         var (minneapolisStatus, minneapolis) = await GetAsync("/wards/2");
         Assert.Equal(HttpStatusCode.OK, minneapolisStatus);
         Assert.Contains("Car break-ins in Ward 2, Minneapolis", minneapolis);
         Assert.Contains("Neighborhoods in Ward 2", minneapolis);
+        Assert.Contains("on the Minneapolis City Council", minneapolis);
+        Assert.DoesNotContain("Saint Paul City Council", minneapolis);
     }
 
     [Fact]
@@ -316,5 +322,26 @@ public class StPaulAreaPageTests : IAsyncLifetime
 
         var (_, sitemap) = await GetAsync("/sitemap.xml");
         Assert.Contains("/st-paul/neighborhoods</loc>", sitemap);
+    }
+}
+
+public class StPaulCouncilTests
+{
+    [Fact]
+    public void TheShippedFile_HasOneMemberPerWard_WithACityPhoneAndPage()
+    {
+        var council = new StPaulCouncil(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Data", "stpaul-council.json")));
+
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7], council.All.Select(m => m.Ward));
+        Assert.All(council.All, m =>
+        {
+            Assert.Matches(@"^651-266-86\d0$", m.Phone);
+            Assert.StartsWith("https://www.stpaul.gov/department/city-council/ward-", m.PageUrl);
+            Assert.Contains(m.Title, new[] { "Councilmember", "Council President", "Council Vice President" });
+        });
+        Assert.Single(council.All, m => m.Title == "Council President");
+        Assert.Single(council.All, m => m.Title == "Council Vice President");
+        Assert.Null(council.Find(8));
+        Assert.True(DateOnly.TryParse(council.RetrievedOn, out _));
     }
 }

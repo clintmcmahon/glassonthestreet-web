@@ -1,0 +1,14 @@
+{
+  "source": "City of Saint Paul: stpaul.gov City Council and ward pages, read by hand",
+  "retrievedOn": "2026-12-07",
+  "note": "Titles as the city's pages give them. Ward 6's own contact block says Councilmember; the council page and her page text name her Council Vice President. Recheck after the 2027 election or any vacancy.",
+  "wards": [
+    { "ward": 1, "name": "Anika Bowie", "title": "Councilmember", "phone": "651-266-8610", "pageUrl": "https://www.stpaul.gov/department/city-council/ward-1" },
+    { "ward": 2, "name": "Rebecca Noecker", "title": "Council President", "phone": "651-266-8620", "pageUrl": "https://www.stpaul.gov/department/city-council/ward-2" },
+    { "ward": 3, "name": "Saura Jost", "title": "Councilmember", "phone": "651-266-8630", "pageUrl": "https://www.stpaul.gov/department/city-council/ward-3" },
+    { "ward": 4, "name": "Molly Coleman", "title": "Councilmember", "phone": "651-266-8640", "pageUrl": "https://www.stpaul.gov/department/city-council/ward-4" },
+    { "ward": 5, "name": "HwaJeong Kim", "title": "Councilmember", "phone": "651-266-8650", "pageUrl": "https://www.stpaul.gov/department/city-council/ward-5" },
+    { "ward": 6, "name": "Nelsie Yang", "title": "Council Vice President", "phone": "651-266-8660", "pageUrl": "https://www.stpaul.gov/department/city-council/ward-6" },
+    { "ward": 7, "name": "Cheniqua Johnson", "title": "Councilmember", "phone": "651-266-8670", "pageUrl": "https://www.stpaul.gov/department/city-council/ward-7-cheniqua-johnson" }
+  ]
+}
