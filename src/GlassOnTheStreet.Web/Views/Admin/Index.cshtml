@@ -83,7 +83,7 @@
         </p>
         <div class="admin-data-grid">
             <table class="admin-table">
-                <thead><tr><th>Year</th><th>Car categories (map)</th><th>All offenses (crime stats)</th><th>St. Paul, all offenses (not public yet)</th></tr></thead>
+                <thead><tr><th>Year</th><th>Car categories (map)</th><th>All offenses (crime stats)</th><th>St. Paul, all offenses (map only)</th></tr></thead>
                 <tbody>
                     @{
                         var carByYear = status.MpdRowsByYear.ToDictionary(r => r.Year, r => r.Count);
@@ -135,6 +135,7 @@
                 <tr>
                     <th>Date</th>
                     <th>Type</th>
+                    <th>City</th>
                     <th>Location (snapped)</th>
                     <th>Cross streets</th>
                     <th>Submitted</th>
@@ -147,6 +148,7 @@
                 <tr>
                     <td>@report.ReportedDate.ToString("yyyy-MM-dd")</td>
                     <td>@(report.IncidentType == IncidentType.WindowSmashed ? "Window smashed" : "Rifled")</td>
+                    <td>@(report.City == City.StPaul ? "St. Paul" : "Minneapolis")@(report.Neighborhood is { } hood ? $", {hood}" : "")</td>
                     <td>@report.DisplayLat.ToString("0.0000"), @report.DisplayLng.ToString("0.0000")</td>
                     <td>@(report.CrossStreets ?? "—")</td>
                     <td>@report.CreatedAt.FormatDateTime()</td>
@@ -191,7 +193,7 @@
                         ? report.Offense
                         : report.IncidentType == IncidentType.WindowSmashed ? "Window smashed" : "Rifled")
                 </td>
-                <td>@(report.SourceType == SourceType.OfficialImport ? "MPD import" : "Resident")</td>
+                <td>@(report.SourceType == SourceType.OfficialImport ? "MPD import" : report.City == City.StPaul ? "Resident, St. Paul" : "Resident")</td>
                 <td>@report.DisplayLat.ToString("0.0000"), @report.DisplayLng.ToString("0.0000")</td>
                 <td>
                     @if (report.Status == ReportStatus.Flagged)

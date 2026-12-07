@@ -88,6 +88,9 @@ builder.Services.AddHttpClient<IMpdIncidentImportService, MpdIncidentImportServi
 // St. Paul's feed has no coordinates; rows are placed from the city's address points (Data/stpaul-blocks.json).
 builder.Services.AddSingleton<IStPaulBlockIndex, StPaulBlockIndex>();
 
+// Which city, if either, a resident report is in: Minneapolis's wards and St. Paul's district councils.
+builder.Services.AddSingleton<ICityLocator, CityLocator>();
+
 builder.Services.AddHttpClient<IStPaulIncidentImportService, StPaulIncidentImportService>(client =>
 {
     // City of Saint Paul open data -- "Crime Incident Report - Dataset", verified 2026-12-06. A table, not a map

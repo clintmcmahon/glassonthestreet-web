@@ -1,5 +1,6 @@
 @using System.Globalization
 @using System.Text.Json
+@using GlassOnTheStreet.Web.Infrastructure
 @using GlassOnTheStreet.Web.Services
 @inject IConfiguration Configuration
 @model GlassOnTheStreet.Web.Controllers.MapPageViewModel
@@ -7,13 +8,15 @@
     var baseUrl = (Configuration["Site:BaseUrl"] ?? $"{Context.Request.Scheme}://{Context.Request.Host}").TrimEnd('/');
     var s = Model.Summary;
     var gap = Model.ReportingGap;
+    var city = Model.CityOrDefault;
+    var isStPaul = city.City == GlassOnTheStreet.Web.Models.City.StPaul;
 
     var mapboxStyle = Configuration["Mapbox:StyleUrl"] is { Length: > 0 } custom ? custom : "mapbox://styles/mapbox/light-v11";
-    var mapConfig = JsonSerializer.Serialize(new { token = Configuration["Mapbox:AccessToken"], style = mapboxStyle });
+    var mapConfig = JsonSerializer.Serialize(new { token = Configuration["Mapbox:AccessToken"], style = mapboxStyle, city = city.Slug, center = city.Center });
 
-    ViewData["Title"] = "Minneapolis Crime Map by Block | Glass on the Street";
+    ViewData["Title"] = $"{city.Name} Crime Map by Block | Glass on the Street";
     ViewData["Description"] =
-        $"Interactive Minneapolis crime map: {s.Total.Format()} car-related offenses in the last 30 days. Clusters, hover details and every MPD offense type back to 2019.";
+        $"Interactive {city.Name} crime map: {s.Total.Format()} car-related {city.Unit} in the last 30 days. Clusters, hover details and every {city.Police} offense type back to 2019.";
     ViewData["OgImage"] = "/og/trends.png";
 
     var changeText = s.ChangeVsLastYear is null ? "—" : $"{(s.ChangeVsLastYear > 0 ? "+" : "")}{s.ChangeVsLastYear?.ToString("0.#", CultureInfo.InvariantCulture)}%";
@@ -26,26 +29,34 @@
 }
 
 @section StructuredData {
-    @Html.Raw(StructuredData.Tag(StructuredData.Dataset(baseUrl, "/map",
-        "Minneapolis crime map by block",
-        "MPD-reported offenses in Minneapolis aggregated to the block, every offense type from 2019 to today, with resident-submitted car break-in reports. Locations are the midpoint of the block.",
-        "Minneapolis, Minnesota", s.Through, "/api/map/blocks")))
+    @Html.Raw(StructuredData.Tag(StructuredData.Dataset(baseUrl, city.MapPath,
+        $"{city.Name} crime map by block",
+        isStPaul
+            ? "St. Paul police-reported crime incidents aggregated to the block, every offense type from 2019 to today, with resident-submitted car break-in reports. Locations are the midpoint of the block, placed from the city's address points."
+            : "MPD-reported offenses in Minneapolis aggregated to the block, every offense type from 2019 to today, with resident-submitted car break-in reports. Locations are the midpoint of the block.",
+        isStPaul ? "Saint Paul, Minnesota" : "Minneapolis, Minnesota", s.Through, $"/api/map/blocks?city={city.Slug}")))
 }
 
 <div class="page" style="padding-bottom: 1.5rem;">
     <p class="kicker">The map</p>
-    <h1 style="font-size: 1.9rem;">Minneapolis crime map: car break-ins and every other offense</h1>
+    <h1 style="font-size: 1.9rem;">@city.Name crime map: car break-ins and every other offense</h1>
+    <nav class="date-presets" aria-label="City" style="margin: 0.25rem 0 0.9rem;">
+        @foreach (var c in CityInfo.All)
+        {
+            <a class="tab-toggle@(c.City == city.City ? " active" : "")" href="@c.MapPath" aria-current="@(c.City == city.City ? "page" : null)">@c.Name</a>
+        }
+    </nav>
     <p class="lede" style="font-size: 1rem;">
-        Each circle is a city block, shaded by how many offenses MPD recorded there in the period you pick. Nearby blocks group
-        into larger circles you can click to zoom. Hover any circle for the numbers. MPD doesn't record whether a car window
-        was smashed or a door was unlocked, so those details come only from the blue and black dots, which are residents
-        telling us which.
+        Each circle is a city block, shaded by how many @city.Unit @city.Police recorded there in the period you pick. Nearby blocks group
+        into larger circles you can click to zoom. Hover any circle for the numbers. The map shows Minneapolis and St. Paul together;
+        the numbers on this page are @(city.Name)'s. Neither police department records whether a car window was smashed or a door
+        was unlocked, so those details come only from the blue and black dots, which are residents telling us which.
     </p>
 
     <div class="stat-line" id="stat-line">
         <div class="stat">
             <div class="stat-value" id="stat-count">@s.Total.Format()</div>
-            <div class="stat-label" id="stat-count-label">car-related offenses, last 30 days</div>
+            <div class="stat-label" id="stat-count-label">car-related @city.Unit, last 30 days</div>
         </div>
         <div class="stat">
             <div class="stat-value @changeClass" id="stat-change">@changeText</div>
@@ -74,7 +85,7 @@
                         <option value="@group.Key">@group.Label</option>
                     }
                 </optgroup>
-                <optgroup label="Not counted as crimes">
+                <optgroup label="Not counted as crimes (Minneapolis only)">
                     @foreach (var metric in CrimeGroups.Metrics)
                     {
                         <option value="@metric.Key">@metric.Label</option>
@@ -96,16 +107,16 @@
             <button type="button" class="tab-toggle active" id="mode-clusters">Clusters</button>
             <button type="button" class="tab-toggle" id="mode-heat">Heatmap</button>
             <label class="map-check"><input type="checkbox" id="layer-residents" checked /> Resident reports</label>
-            <label class="map-check"><input type="checkbox" id="layer-wards" /> Ward boundaries and council members</label>
+            <label class="map-check"><input type="checkbox" id="layer-wards" /> Minneapolis ward boundaries and council members</label>
         </div>
     </div>
 
     <div class="map-frame" id="map-frame">
-        <div id="map" role="application" aria-label="Map of offenses by block in Minneapolis"></div>
+        <div id="map" role="application" aria-label="Map of crime by block in Minneapolis and St. Paul"></div>
         <div class="map-status" id="map-status" aria-live="polite"></div>
         <div class="map-sheet" id="map-sheet" role="dialog" aria-label="Details" hidden></div>
         <div class="map-legend-card" id="map-legend-card">
-            <div class="mlc-title">Offenses per block</div>
+            <div class="mlc-title">Crimes per block</div>
             <div class="mlc-ramp"></div>
             <div class="mlc-scale"><span>1</span><span id="mlc-max">many</span></div>
             <div class="mlc-row"><span class="mlc-dot cluster"></span>Circles group nearby blocks. Click to zoom.</div>
@@ -118,10 +129,26 @@
 
 <div class="page" style="padding-top: 1.25rem;">
     <p class="field-hint" id="map-note">
-        MPD open data through @s.Through.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture)@(Model.MpdLastSyncedAt is { } lastSyncedAt ? $", last synced {lastSyncedAt.FormatSyncTimestamp()}" : "").
-        Locations are the midpoint of each block, never an exact address. Counts are MPD offenses only, reported crimes only, and
-        shots-fired calls are kept apart from crimes. Resident reports are the blue and black dots and are never added to the counts. See the <a asp-controller="Methodology" asp-action="Index">methodology</a> or look up
-        <a asp-controller="Near" asp-action="Index">crime near an address</a>.
+        @city.FeedName through @s.Through.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture)@(Model.MpdLastSyncedAt is { } lastSyncedAt ? $", last synced {lastSyncedAt.FormatSyncTimestamp()}" : "").
+        Locations are the midpoint of each block, never an exact address.
+        @if (isStPaul)
+        {
+            <text>
+                St. Paul publishes no coordinates, so each incident is placed at the middle of its block using the city's address points;
+                the few whose block can't be matched are counted but not drawn. St. Paul lists one row per case, under its most serious
+                offense, while MPD lists every offense in a case, so a St. Paul count and a Minneapolis count aren't directly comparable.
+                Proactive police visits and community events are left out.
+            </text>
+        }
+        else
+        {
+            <text>Counts are MPD offenses only, reported crimes only, and shots-fired calls are kept apart from crimes.</text>
+        }
+        Resident reports are the blue and black dots and are never added to the counts. See the <a asp-controller="Methodology" asp-action="Index">methodology</a>@(isStPaul ? "." : "")
+        @if (!isStPaul)
+        {
+            <text>or look up <a asp-controller="Near" asp-action="Index">crime near an address</a>.</text>
+        }
     </p>
 
     <div class="breakdown-grid breakdown-grid-4">
@@ -131,7 +158,7 @@
                 @foreach (var n in s.Neighborhoods)
                 {
                     <div class="breakdown-row">
-                        <span class="breakdown-label"><a href="@n.Url">@n.Name</a></span>
+                        <span class="breakdown-label">@if (n.Url is not null) { <a href="@n.Url">@n.Name</a> } else { @n.Name }</span>
                         <span class="breakdown-bar-track"><span class="breakdown-bar" style="width:@Bar(n.Count, s.Neighborhoods)%"></span></span>
                         <span class="breakdown-count">@n.Count.Format()</span>
                     </div>
@@ -157,7 +184,7 @@
                 @foreach (var w in s.Wards)
                 {
                     <div class="breakdown-row">
-                        <span class="breakdown-label"><a href="@w.Url">@w.Name</a></span>
+                        <span class="breakdown-label">@if (w.Url is not null) { <a href="@w.Url">@w.Name</a> } else { @w.Name }</span>
                         <span class="breakdown-bar-track"><span class="breakdown-bar" style="width:@Bar(w.Count, s.Wards)%"></span></span>
                         <span class="breakdown-count">@w.Count.Format()</span>
                     </div>

@@ -13,6 +13,18 @@ public interface IStPaulBlockIndex
     /// <summary>Where a St. Paul feed block label sits, or null when it can't be placed with confidence.</summary>
     StPaulPlace? Locate(string? block);
 
+    /// <summary>
+    /// The block an address is on, from a geocoder's house number and street ("452", "Randolph Avenue" or
+    /// "East 7th Street"): the same midpoint the city's own rows on that block get. Null when the block is unknown.
+    /// </summary>
+    StPaulPlace? LocateAddress(int houseNumber, string street);
+
+    /// <summary>
+    /// The nearest block midpoint to a point, on the named street when one is given, within <paramref name="maxMeters"/>.
+    /// For a resident report whose address came back without a house number.
+    /// </summary>
+    StPaulPlace? Nearest(decimal lat, decimal lng, string? street, double maxMeters);
+
     /// <summary>The date the address points were read from the city (ISO date).</summary>
     string RetrievedOn { get; }
 }
@@ -166,6 +178,87 @@ public partial class StPaulBlockIndex : IStPaulBlockIndex
 
         return null;
     }
+
+    public StPaulPlace? LocateAddress(int houseNumber, string street)
+    {
+        if (houseNumber < 0)
+        {
+            return null;
+        }
+
+        foreach (var key in GeocoderStreetKeys(street))
+        {
+            if (blocks.TryGetValue((houseNumber / 100, key), out var entry))
+            {
+                return Place(entry.Lng, entry.Lat, entry.Ward, "block");
+            }
+        }
+
+        foreach (var key in GeocoderStreetKeys(street))
+        {
+            if (byBaseStreet.TryGetValue((houseNumber / 100, WithoutDirection(key)), out var candidates) && candidates.Count == 1)
+            {
+                return Place(candidates[0].Lng, candidates[0].Lat, candidates[0].Ward, "block-any-direction");
+            }
+        }
+
+        return null;
+    }
+
+    public StPaulPlace? Nearest(decimal lat, decimal lng, string? street, double maxMeters)
+    {
+        var point = ((double)lng, (double)lat);
+        IEnumerable<BlockEntry> candidates = blocks.Values;
+        if (!string.IsNullOrWhiteSpace(street))
+        {
+            // Every direction of the street ("RUTH ST N" and "RUTH ST S"): the point itself says which side it's on.
+            var baseStreet = GeocoderStreetKeys(street).Select(WithoutDirection)
+                .FirstOrDefault(b => byStreet.Keys.Any(k => WithoutDirection(k) == b));
+            if (baseStreet is null)
+            {
+                return null;
+            }
+
+            candidates = byStreet.Where(kv => WithoutDirection(kv.Key) == baseStreet).SelectMany(kv => kv.Value);
+        }
+
+        var best = candidates.Select(b => (Block: b, Meters: Meters(point, (b.Lng, b.Lat)))).MinBy(b => b.Meters);
+        return best.Block is not null && best.Meters <= maxMeters ? Place(best.Block.Lng, best.Block.Lat, best.Block.Ward, "nearest-block") : null;
+    }
+
+    /// <summary>
+    /// A geocoder's street name as index keys to try, best first. OpenStreetMap writes "East 7th Street" and
+    /// "Randolph Avenue" where the city writes "7TH ST E": spelled-out directions are abbreviated and a leading
+    /// direction is also tried at the end. Only for geocoder input: the city's own names include "NORTH PARK DR"
+    /// and "EAST SHORE DR", which moving the word would break.
+    /// </summary>
+    private static IEnumerable<string> GeocoderStreetKeys(string street)
+    {
+        var tokens = street.ToUpperInvariant().Replace('.', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        var seen = new HashSet<string>();
+        var plain = StreetKey(string.Join(' ', tokens));
+        if (seen.Add(plain))
+        {
+            yield return plain;
+        }
+
+        var abbreviated = tokens.Select((t, i) => i == 0 || i == tokens.Count - 1 ? Directions.GetValueOrDefault(t, t) : t).ToList();
+        if (abbreviated.Count > 1 && abbreviated[0] is "N" or "S" or "E" or "W")
+        {
+            abbreviated = [.. abbreviated.Skip(1), abbreviated[0]];
+        }
+
+        var moved = StreetKey(string.Join(' ', abbreviated));
+        if (seen.Add(moved))
+        {
+            yield return moved;
+        }
+    }
+
+    private static readonly Dictionary<string, string> Directions = new()
+    {
+        ["NORTH"] = "N", ["SOUTH"] = "S", ["EAST"] = "E", ["WEST"] = "W", ["N"] = "N", ["S"] = "S", ["E"] = "E", ["W"] = "W"
+    };
 
     private StPaulPlace? LocateIntersection(string first, string second)
     {

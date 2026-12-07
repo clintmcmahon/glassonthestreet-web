@@ -12,9 +12,10 @@ public class ReportController : Controller
     }
 
     [HttpGet("confirmation")]
-    public IActionResult Confirmation([FromQuery] bool showPoliceLink)
+    public IActionResult Confirmation([FromQuery] bool showPoliceLink, [FromQuery] string? city)
     {
         ViewBag.ShowPoliceLink = showPoliceLink;
+        ViewBag.City = Infrastructure.CityInfo.Parse(city);
         return View();
     }
 }

@@ -5,8 +5,9 @@
     container: "picker-map",
     style: cfg.style,
     projection: "mercator",
-    center: [-93.265, 44.978],
-    zoom: 11
+    // Between the two cities, wide enough to show both; searching or tapping zooms in.
+    center: [-93.185, 44.965],
+    zoom: 10.2
   });
   map.addControl(new mapboxgl.NavigationControl({ showCompass: false }), "top-right");
 
@@ -84,7 +85,7 @@
         throw new Error(body.error || "Something went wrong submitting your report.");
       }
       const result = await res.json();
-      window.location.href = `/report/confirmation?showPoliceLink=${result.showPoliceLink}`;
+      window.location.href = `/report/confirmation?showPoliceLink=${result.showPoliceLink}&city=${encodeURIComponent(result.city || "minneapolis")}`;
     } catch (err) {
       errorEl.textContent = err.message;
       errorEl.style.display = "block";

@@ -1,5 +1,6 @@
 using GlassOnTheStreet.Web.Data;
 using GlassOnTheStreet.Web.Infrastructure;
+using GlassOnTheStreet.Web.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -27,9 +28,14 @@ public sealed record IncidentDataset(
 }
 
 /// <summary>
-/// The whole MPD crime feed (about 400k small rows) held in memory so every
+/// One city's whole crime feed (about 400k small rows for Minneapolis) held in memory so every
 /// filter, ranking and nearby lookup is computed without going back to SQL.
 /// The feed syncs daily, so a half hour of staleness is invisible.
+///
+/// Each city is its own dataset with its own "through" date: the cities publish on their own
+/// schedules, and their ward numbers and neighborhood names would collide in one. The
+/// parameterless <see cref="GetAsync(CancellationToken)"/> is Minneapolis, which every statistics
+/// page uses; only the map reads St. Paul so far.
 /// </summary>
 public class IncidentDataCache(GlassOnTheStreetContext db, IMemoryCache cache)
 {
@@ -45,16 +51,24 @@ public class IncidentDataCache(GlassOnTheStreetContext db, IMemoryCache cache)
     /// <summary>Rows MPD couldn't place arrive as 0,0 (older imports stored that as is). They count in every total but have no point.</summary>
     public static bool IsUnplaced(decimal? lat, decimal? lng) => lat is null || lng is null || (lat == 0 && lng == 0);
 
-    private const string CacheKey = "incident-dataset";
+    private static string CacheKey(City city) => city == City.Minneapolis ? "incident-dataset" : $"incident-dataset-{city}";
     private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(30);
 
     // One load at a time: when the cache expires under load, every waiting request would otherwise
     // read the whole table (about 400k rows) at once. The rest wait, then take the fresh copy.
     private static readonly SemaphoreSlim LoadLock = new(1, 1);
 
-    public virtual async Task<IncidentDataset> GetAsync(CancellationToken cancellationToken = default)
+    /// <summary>Minneapolis.</summary>
+    public virtual Task<IncidentDataset> GetAsync(CancellationToken cancellationToken = default) =>
+        LoadCachedAsync(City.Minneapolis, cancellationToken);
+
+    /// <summary>One city's dataset. Minneapolis goes through <see cref="GetAsync(CancellationToken)"/>, so a test double that overrides it covers both.</summary>
+    public virtual Task<IncidentDataset> GetAsync(City city, CancellationToken cancellationToken = default) =>
+        city == City.Minneapolis ? GetAsync(cancellationToken) : LoadCachedAsync(city, cancellationToken);
+
+    private async Task<IncidentDataset> LoadCachedAsync(City city, CancellationToken cancellationToken)
     {
-        if (cache.TryGetValue(CacheKey, out IncidentDataset? cached) && cached is not null)
+        if (cache.TryGetValue(CacheKey(city), out IncidentDataset? cached) && cached is not null)
         {
             return cached;
         }
@@ -62,12 +76,12 @@ public class IncidentDataCache(GlassOnTheStreetContext db, IMemoryCache cache)
         await LoadLock.WaitAsync(cancellationToken);
         try
         {
-            if (cache.TryGetValue(CacheKey, out cached) && cached is not null)
+            if (cache.TryGetValue(CacheKey(city), out cached) && cached is not null)
             {
                 return cached;
             }
 
-            return await LoadAsync(cancellationToken);
+            return await LoadAsync(city, cancellationToken);
         }
         finally
         {
@@ -75,11 +89,10 @@ public class IncidentDataCache(GlassOnTheStreetContext db, IMemoryCache cache)
         }
     }
 
-    private async Task<IncidentDataset> LoadAsync(CancellationToken cancellationToken)
+    private async Task<IncidentDataset> LoadAsync(City city, CancellationToken cancellationToken)
     {
-        // Minneapolis only until the public pages are split by city; St. Paul rows are visible on /admin for now.
         var loaded = await db.MpdIncidents
-            .Where(i => i.City == Models.City.Minneapolis && i.OccurredDate >= new DateOnly(FirstYear, 1, 1))
+            .Where(i => i.City == city && i.OccurredDate >= new DateOnly(FirstYear, 1, 1))
             .Select(i => new { i.Id, i.OccurredDate, i.OccurredHour, i.GroupKey, i.CrimeCount, i.Neighborhood, i.Ward, i.Lat, i.Lng, i.Address })
             .ToListAsync(cancellationToken);
 
@@ -124,7 +137,7 @@ public class IncidentDataCache(GlassOnTheStreetContext db, IMemoryCache cache)
         var wards = rows.Where(r => r.Ward > 0).Select(r => (int)r.Ward).Distinct().OrderBy(w => w).ToList();
 
         var dataset = new IncidentDataset(rows, through, bySlug, names, wards, addressTable, latest);
-        cache.Set(CacheKey, dataset, CacheDuration);
+        cache.Set(CacheKey(city), dataset, CacheDuration);
         return dataset;
     }
 }

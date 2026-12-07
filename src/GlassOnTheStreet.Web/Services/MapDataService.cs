@@ -1,9 +1,10 @@
 using System.Globalization;
+using GlassOnTheStreet.Web.Models;
 
 namespace GlassOnTheStreet.Web.Services;
 
 /// <param name="Group">null = all crimes, "car" = the four car-related groups, otherwise a CrimeGroups key.</param>
-public record MapFilter(string? Group, DateOnly From, DateOnly To);
+public record MapFilter(string? Group, DateOnly From, DateOnly To, City City = City.Minneapolis);
 
 /// <param name="Top">The block's most common offense types as "key:count|key:count", most common first.</param>
 public record MapBlock(double Lat, double Lng, string Address, string? Neighborhood, int Ward, int Count, string Top);
@@ -102,9 +103,12 @@ public class MapDataService(IncidentDataCache dataCache)
         return (matches, CrimeGroups.Find(key)!.Label);
     }
 
+    // Neighborhood and ward pages exist for Minneapolis only so far; St. Paul's rows are listed without a link.
+    private static string? AreaUrl(City city, string path) => city == City.Minneapolis ? path : null;
+
     public async Task<MapBlocksResult> GetBlocksAsync(MapFilter filter, CancellationToken cancellationToken = default)
     {
-        var dataset = await dataCache.GetAsync(cancellationToken);
+        var dataset = await dataCache.GetAsync(filter.City, cancellationToken);
         var (matches, label) = Resolve(filter.Group);
 
         var groupCount = CrimeGroups.All.Count;
@@ -150,7 +154,7 @@ public class MapDataService(IncidentDataCache dataCache)
 
     public async Task<MapSummary> GetSummaryAsync(MapFilter filter, CancellationToken cancellationToken = default)
     {
-        var dataset = await dataCache.GetAsync(cancellationToken);
+        var dataset = await dataCache.GetAsync(filter.City, cancellationToken);
         var (matches, label) = Resolve(filter.Group);
 
         // The period just before this one, of the same length, for the "vs. the prior period" figure.
@@ -215,14 +219,14 @@ public class MapDataService(IncidentDataCache dataCache)
         return new MapSummary(
             filter.From, filter.To, dataset.Through, label, total, hasPrior ? prior : 0, change,
             hoods.OrderByDescending(h => h.Value).ThenBy(h => h.Key, StringComparer.OrdinalIgnoreCase).Take(TopAreas)
-                .Select(h => new MapCount(h.Key, h.Value, $"/neighborhoods/{AreaSlug.For(h.Key)}")).ToList(),
+                .Select(h => new MapCount(h.Key, h.Value, AreaUrl(filter.City, $"/neighborhoods/{AreaSlug.For(h.Key)}"))).ToList(),
             wards.OrderByDescending(w => w.Value).ThenBy(w => w.Key).Take(TopAreas)
-                .Select(w => new MapCount($"Ward {w.Key}", w.Value, $"/wards/{w.Key}")).ToList(),
+                .Select(w => new MapCount($"Ward {w.Key}", w.Value, AreaUrl(filter.City, $"/wards/{w.Key}"))).ToList(),
             new[] { "Overnight", "Morning", "Afternoon", "Evening" }.Select((name, i) => new MapCount(name, buckets[i], null)).ToList(),
             Enumerable.Range(0, types.Length).Where(i => types[i] > 0).OrderByDescending(i => types[i]).Take(8)
                 .Select(i => new MapCount(CrimeGroups.All[i].Label, types[i], null)).ToList(),
             // Every ward, not just the top few: the map's ward overlay shows each ward's count for the current filter.
-            wards.OrderBy(w => w.Key).Select(w => new MapCount($"Ward {w.Key}", w.Value, $"/wards/{w.Key}")).ToList(),
+            wards.OrderBy(w => w.Key).Select(w => new MapCount($"Ward {w.Key}", w.Value, AreaUrl(filter.City, $"/wards/{w.Key}"))).ToList(),
             hasLastYear ? lastYear : 0, changeVsLastYear);
     }
 

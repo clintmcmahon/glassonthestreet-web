@@ -28,6 +28,7 @@ public class SitemapController(IConfiguration configuration, ITrendsService tren
         {
             new SitemapEntry("/", "daily", now),
             new SitemapEntry("/map", "daily", now),
+            new SitemapEntry("/st-paul/map", "daily", now),
             new SitemapEntry("/trends", "daily", now),
             new SitemapEntry("/report", "monthly", null),
             new SitemapEntry("/privacy", "monthly", null),
