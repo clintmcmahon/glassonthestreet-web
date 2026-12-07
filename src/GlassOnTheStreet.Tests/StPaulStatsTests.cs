@@ -170,7 +170,7 @@ public class StPaulStatsSiteTests : IAsyncLifetime
         Assert.Contains("Districts", html);
         Assert.Contains("Saint Paul Police Department, via City of Saint Paul open data", html);
         Assert.Contains("href=\"/st-paul/crime\" aria-current=\"page\"", html);
-        Assert.DoesNotContain("id=\"chart-map\"", html);
+        Assert.Contains("id=\"chart-map\"", html); // St. Paul's seven wards
         Assert.DoesNotContain("Not counted as crimes", html);
         Assert.DoesNotContain("value=\"intimidation\"", html);
         Assert.DoesNotContain("data-embed=\"year-bars\"", html);
@@ -201,7 +201,7 @@ public class StPaulStatsSiteTests : IAsyncLifetime
         Assert.Contains("<strong>2</strong> incidents in these categories", html);
         Assert.Contains("<a href=\"/st-paul/neighborhoods/west-seventh\">West Seventh</a>", html);
         Assert.Contains("Saint Paul Police Department, via City of Saint Paul open data", html);
-        Assert.DoesNotContain("id=\"chart-map\"", html);
+        Assert.Contains("id=\"chart-map\"", html); // St. Paul's seven wards
 
         var minneapolis = await GetHtmlAsync("/trends");
         Assert.Contains("<strong>1</strong> reports in these categories", minneapolis);
@@ -325,23 +325,116 @@ public class StPaulAreaPageTests : IAsyncLifetime
     }
 }
 
-public class StPaulCouncilTests
+public class StPaulWardsTests
 {
-    [Fact]
-    public void TheShippedFile_HasOneMemberPerWard_WithACityPhoneAndPage()
-    {
-        var council = new StPaulCouncil(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Data", "stpaul-council.json")));
+    private static StPaulWards Shipped() => new(
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Data", "stpaul-council.json")),
+        File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Data", "stpaul-wards.json")));
 
-        Assert.Equal([1, 2, 3, 4, 5, 6, 7], council.All.Select(m => m.Ward));
-        Assert.All(council.All, m =>
+    [Fact]
+    public void TheShippedFiles_GiveEachWardAMember_ACityPhone_AndABoundary()
+    {
+        var wards = Shipped();
+
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7], wards.All.Select(m => m.Ward));
+        Assert.All(wards.All, w =>
         {
-            Assert.Matches(@"^651-266-86\d0$", m.Phone);
-            Assert.StartsWith("https://www.stpaul.gov/department/city-council/ward-", m.PageUrl);
-            Assert.Contains(m.Title, new[] { "Councilmember", "Council President", "Council Vice President" });
+            Assert.Matches(@"^651-266-86\d0$", w.Phone);
+            Assert.StartsWith("https://www.stpaul.gov/department/city-council/ward-", w.PageUrl);
+            Assert.Contains(w.Title, new[] { "Councilmember", "Council President", "Council Vice President" });
+            Assert.Equal($"/st-paul/wards/{w.Ward}", w.StatsUrl);
+            Assert.Contains(w.Geometry.GetProperty("type").GetString(), new[] { "Polygon", "MultiPolygon" });
         });
-        Assert.Single(council.All, m => m.Title == "Council President");
-        Assert.Single(council.All, m => m.Title == "Council Vice President");
-        Assert.Null(council.Find(8));
-        Assert.True(DateOnly.TryParse(council.RetrievedOn, out _));
+        Assert.Single(wards.All, m => m.Title == "Council President");
+        Assert.Single(wards.All, m => m.Title == "Council Vice President");
+        Assert.Null(wards.Find(8));
+        Assert.True(DateOnly.TryParse(wards.RetrievedOn, out _));
+    }
+
+    [Theory]
+    [InlineData(44.9445, -93.0935, 2)] // downtown St. Paul, the Capitol River district
+    [InlineData(44.9630, -93.1670, 4)] // Hamline-Midway
+    [InlineData(44.9760, -93.0250, 6)] // the Greater East Side
+    public void KnownPlaces_FallInsideTheirWard(double lat, double lng, int ward)
+    {
+        var shape = Shipped().Find(ward)!.Geometry;
+        var polygons = shape.GetProperty("type").GetString() == "Polygon"
+            ? [shape.GetProperty("coordinates")]
+            : shape.GetProperty("coordinates").EnumerateArray().ToList();
+        Assert.Contains(polygons, p => Inside(lng, lat, p[0]));
+    }
+
+    [Fact]
+    public void AMemberWithoutABoundary_FailsLoudly()
+    {
+        const string council = """{ "source": "s", "retrievedOn": "2026-12-07", "wards": [ { "ward": 9, "name": "N", "title": "Councilmember", "phone": "651-266-8690", "pageUrl": "https://www.stpaul.gov/x" } ] }""";
+        const string boundaries = """{ "source": "s", "retrievedOn": "2026-12-07", "wards": [] }""";
+        Assert.Throws<InvalidOperationException>(() => new StPaulWards(council, boundaries));
+    }
+
+    private static bool Inside(double x, double y, JsonElement ring)
+    {
+        var pts = ring.EnumerateArray().Select(p => (X: p[0].GetDouble(), Y: p[1].GetDouble())).ToArray();
+        var inside = false;
+        for (int i = 0, j = pts.Length - 1; i < pts.Length; j = i++)
+        {
+            if ((pts[i].Y > y) != (pts[j].Y > y) && x < (pts[j].X - pts[i].X) * (y - pts[i].Y) / (pts[j].Y - pts[i].Y) + pts[i].X)
+            {
+                inside = !inside;
+            }
+        }
+
+        return inside;
+    }
+}
+
+public class WardsApiTests : IAsyncLifetime
+{
+    private readonly SiteFactory factory = new();
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public async Task DisposeAsync() => await factory.DisposeAsync();
+
+    private async Task<List<JsonElement>> FeaturesAsync(string url)
+    {
+        var response = await factory.CreateClient().GetAsync(url);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement;
+        return json.GetProperty("features").EnumerateArray().Select(f => f.GetProperty("properties")).ToList();
+    }
+
+    [Fact]
+    public async Task Default_IsMinneapolisAsBefore()
+    {
+        var features = await FeaturesAsync("/api/wards");
+
+        Assert.Equal(13, features.Count);
+        Assert.All(features, f => Assert.Equal("minneapolis", f.GetProperty("city").GetString()));
+        Assert.Equal("/wards/1", features[0].GetProperty("statsUrl").GetString());
+        Assert.NotEqual(JsonValueKind.Null, features[0].GetProperty("contactUrl").ValueKind);
+    }
+
+    [Fact]
+    public async Task StPaul_HasItsSevenWardsAndMembers()
+    {
+        var features = await FeaturesAsync("/api/wards?city=st-paul");
+
+        Assert.Equal(7, features.Count);
+        var ward4 = features.Single(f => f.GetProperty("ward").GetInt32() == 4);
+        Assert.Equal("Molly Coleman", ward4.GetProperty("name").GetString());
+        Assert.Equal("st-paul-4", ward4.GetProperty("key").GetString());
+        Assert.Equal("/st-paul/wards/4", ward4.GetProperty("statsUrl").GetString());
+        Assert.Equal(JsonValueKind.Null, ward4.GetProperty("contactUrl").ValueKind);
+    }
+
+    [Fact]
+    public async Task All_HasBothCities_WithKeysUniqueAcrossThem()
+    {
+        var features = await FeaturesAsync("/api/wards?city=all");
+
+        Assert.Equal(20, features.Count);
+        Assert.Equal(20, features.Select(f => f.GetProperty("key").GetString()).Distinct().Count());
+        Assert.Equal(2, features.Count(f => f.GetProperty("ward").GetInt32() == 1));
     }
 }

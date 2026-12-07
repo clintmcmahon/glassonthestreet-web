@@ -208,24 +208,31 @@
         <div class="trends-canvas" data-canvas></div>
     </section>
 
-    @* The ward map draws Minneapolis's 13 wards; St. Paul's ward boundaries aren't on the site yet. *@
-    @if (!isStPaul)
-    {
+    @* trends.js draws the page city's wards from /api/wards. St. Paul has no population data, so no rate toggle. *@
     <section class="trends-card" id="chart-map" aria-labelledby="map-title">
         <div class="trends-card-head">
             <div>
                 <h2 id="map-title" class="trends-card-title">Where it's happening, by ward</h2>
-                <p class="trends-card-sub">Council wards shaded by offenses so far this year. Per-resident rates use 2020 Census residents, so wards with many workers and visitors (Downtown, Uptown) run high. Hover a ward for its numbers, click it to filter the page.</p>
+                @if (isStPaul)
+                {
+                    <p class="trends-card-sub">St. Paul's seven council wards shaded by incidents so far this year. Counts, not per-resident rates. Hover a ward for its numbers, click it to filter the page.</p>
+                }
+                else
+                {
+                    <p class="trends-card-sub">Council wards shaded by offenses so far this year. Per-resident rates use 2020 Census residents, so wards with many workers and visitors (Downtown, Uptown) run high. Hover a ward for its numbers, click it to filter the page.</p>
+                }
             </div>
         </div>
-        <div class="trends-sort" role="group" aria-label="Shade by">
-            <span>Shade by</span>
-            <button type="button" class="trends-tab is-active" data-map-metric="rate" aria-pressed="true">Per 1,000 residents</button>
-            <button type="button" class="trends-tab" data-map-metric="count" aria-pressed="false">Offenses</button>
-        </div>
+        @if (!isStPaul)
+        {
+            <div class="trends-sort" role="group" aria-label="Shade by">
+                <span>Shade by</span>
+                <button type="button" class="trends-tab is-active" data-map-metric="rate" aria-pressed="true">Per 1,000 residents</button>
+                <button type="button" class="trends-tab" data-map-metric="count" aria-pressed="false">Offenses</button>
+            </div>
+        }
         <div class="trends-canvas" data-canvas></div>
     </section>
-    }
 
     <section class="trends-card" id="chart-heat" aria-labelledby="heat-title">
         <div class="trends-card-head">

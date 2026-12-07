@@ -540,7 +540,7 @@
     });
   }
 
-  // ---------- ward map: a choropleth of the 13 council wards ----------
+  // ---------- ward map: a choropleth of the city's council wards (Minneapolis's 13, St. Paul's 7) ----------
 
   var wardGeo = null;
   var wardGeoRequested = false;
@@ -558,7 +558,7 @@
     if (!wardGeo) {
       if (!wardGeoRequested) {
         wardGeoRequested = true;
-        fetch("/api/wards")
+        fetch("/api/wards" + (CITY ? "?city=" + encodeURIComponent(CITY) : ""))
           .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
           .then(function (json) { wardGeo = json.features; if (data) renderMap(); })
           .catch(function () { canvas.textContent = ""; htmlEl("p", "trends-empty", "The ward map couldn't load.", canvas); });
@@ -605,14 +605,18 @@
     var W = Math.min(Math.max(canvas.clientWidth, 300), 560), pad = 6;
     var H = Math.round(worldH * (W - pad * 2) / worldW + pad * 2);
 
-    var unitText = mapMetric === "rate" ? "offenses per 1,000 residents" : "offenses";
+    // Minneapolis's text predates St. Paul and stays as it was; St. Paul's says "incidents".
+    var countUnit = CITY ? UNIT : "offenses";
+    var cityName = CITY === "st-paul" ? "St. Paul" : "Minneapolis";
+    var unitText = mapMetric === "rate" ? countUnit + " per 1,000 residents" : countUnit;
     // Sized before the chart is created: ECharts measures its container once, at init.
     canvas.style.maxWidth = "560px";
     canvas.style.margin = "0.5rem auto 0";
-    var chart = chartIn(canvas, H, "Map of Minneapolis council wards shaded by " + unitText + ", Jan 1 to " + monthDayLabel(data.through) + ". The ward list below has the same numbers.");
+    var chart = chartIn(canvas, H, "Map of " + cityName + " council wards shaded by " + unitText + ", Jan 1 to " + monthDayLabel(data.through) + ". The ward list below has the same numbers.");
     if (!chart) return;
 
-    echarts.registerMap("minneapolis-wards", {
+    var mapName = (CITY || "minneapolis") + "-wards";
+    echarts.registerMap(mapName, {
       type: "FeatureCollection",
       features: wardGeo.map(function (f) {
         return { type: "Feature", geometry: f.geometry,
@@ -646,7 +650,7 @@
         }
       }),
       series: [{
-        type: "map", map: "minneapolis-wards", roam: false, selectedMode: false, cursor: "pointer",
+        type: "map", map: mapName, roam: false, selectedMode: false, cursor: "pointer",
         aspectScale: k, left: pad, right: pad, top: pad, bottom: pad,
         itemStyle: { borderColor: PAPER, borderWidth: 1.5 },
         label: { show: true, formatter: function (p) { return p.name.replace("Ward ", ""); }, fontFamily: FONT, fontSize: 12, fontWeight: 700 },
@@ -655,7 +659,7 @@
     });
     chart.on("click", function (p) { if (p.data && p.data.ward) setArea("ward:" + p.data.ward); });
 
-    scaleKey(canvas, label(lo), label(hi) + " " + (mapMetric === "rate" ? "per 1,000 residents" : "offenses"));
+    scaleKey(canvas, label(lo), label(hi) + " " + (mapMetric === "rate" ? "per 1,000 residents" : countUnit));
   }
 
   // ---------- hour by weekday ----------
