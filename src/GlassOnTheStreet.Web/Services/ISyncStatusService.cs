@@ -22,4 +22,9 @@ public interface ISyncStatusService
     Task RecordStepAsync(string? step, CancellationToken cancellationToken = default);
 
     Task RecordFeedEditedAsync(DateTime editedAtUtc, CancellationToken cancellationToken = default);
+
+    /// <summary>Marks a successful St. Paul sync. Doesn't touch the shared failure, which the run as a whole clears.</summary>
+    Task RecordStPaulSyncAsync(CancellationToken cancellationToken = default);
+
+    Task RecordStPaulFeedEditedAsync(DateTime editedAtUtc, CancellationToken cancellationToken = default);
 }

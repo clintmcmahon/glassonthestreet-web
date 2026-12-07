@@ -77,8 +77,9 @@ public class IncidentDataCache(GlassOnTheStreetContext db, IMemoryCache cache)
 
     private async Task<IncidentDataset> LoadAsync(CancellationToken cancellationToken)
     {
+        // Minneapolis only until the public pages are split by city; St. Paul rows are visible on /admin for now.
         var loaded = await db.MpdIncidents
-            .Where(i => i.OccurredDate >= new DateOnly(FirstYear, 1, 1))
+            .Where(i => i.City == Models.City.Minneapolis && i.OccurredDate >= new DateOnly(FirstYear, 1, 1))
             .Select(i => new { i.Id, i.OccurredDate, i.OccurredHour, i.GroupKey, i.CrimeCount, i.Neighborhood, i.Ward, i.Lat, i.Lng, i.Address })
             .ToListAsync(cancellationToken);
 

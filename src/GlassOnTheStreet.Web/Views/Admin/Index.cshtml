@@ -22,6 +22,14 @@
     {
         <p class="admin-alert" role="alert">The city hasn't updated its crime feed since @feedEdited.FormatSyncTimestamp(). The sync can only import what the city publishes, so nothing new will appear until it does.</p>
     }
+    @if (Model.Sync is { StPaulLastSyncedAt: { } stPaulSynced } && DateTime.UtcNow - stPaulSynced > TimeSpan.FromHours(36))
+    {
+        <p class="admin-alert" role="alert">St. Paul data is stale: its daily sync has not succeeded in over 36 hours.</p>
+    }
+    @if (Model.Sync is { StPaulFeedLastEditedAt: { } stPaulEdited } && DateTime.UtcNow - stPaulEdited > TimeSpan.FromDays(3))
+    {
+        <p class="admin-alert" role="alert">St. Paul hasn't updated its crime feed since @stPaulEdited.FormatSyncTimestamp().</p>
+    }
     @if (Model.Sync is { CurrentStep: { } step, CurrentStepStartedAt: { } stepStarted } && DateTime.UtcNow - stepStarted > TimeSpan.FromHours(3))
     {
         <p class="admin-alert" role="alert">The sync may be stuck: it has been on "@step" since @stepStarted.FormatSyncTimestamp().</p>
@@ -33,6 +41,14 @@
         @if (Model.Sync?.FeedLastEditedAt is { } edited)
         {
             <text>City feed last updated @edited.FormatSyncTimestamp().</text>
+        }
+        <br />
+        @(Model.Sync?.StPaulLastSyncedAt is { } stPaulLast
+            ? $"St. Paul data last synced {stPaulLast.FormatSyncTimestamp()}."
+            : "St. Paul data has not synced yet.")
+        @if (Model.Sync?.StPaulFeedLastEditedAt is { } stPaulFeed)
+        {
+            <text>St. Paul feed last updated @stPaulFeed.FormatSyncTimestamp().</text>
         }
         @if (Model.Sync is { CurrentStep: { } running, CurrentStepStartedAt: { } runningSince })
         {
@@ -67,27 +83,37 @@
         </p>
         <div class="admin-data-grid">
             <table class="admin-table">
-                <thead><tr><th>Year</th><th>Car categories (map)</th><th>All offenses (crime stats)</th></tr></thead>
+                <thead><tr><th>Year</th><th>Car categories (map)</th><th>All offenses (crime stats)</th><th>St. Paul, all offenses (not public yet)</th></tr></thead>
                 <tbody>
                     @{
                         var carByYear = status.MpdRowsByYear.ToDictionary(r => r.Year, r => r.Count);
                         var allByYear = status.IncidentRowsByYear.ToDictionary(r => r.Year, r => r.Count);
+                        var stPaulByYear = (status.StPaulRowsByYear ?? []).ToDictionary(r => r.Year, r => r.Count);
                     }
-                    @foreach (var year in carByYear.Keys.Union(allByYear.Keys).OrderBy(y => y))
+                    @foreach (var year in carByYear.Keys.Union(allByYear.Keys).Union(stPaulByYear.Keys).OrderBy(y => y))
                     {
                         <tr>
                             <td>@year</td>
                             <td>@(carByYear.TryGetValue(year, out var carCount) ? carCount.Format() : "0")</td>
                             <td>@(allByYear.TryGetValue(year, out var allCount) ? allCount.Format() : "0")</td>
+                            <td>@(stPaulByYear.TryGetValue(year, out var stPaulCount) ? stPaulCount.Format() : "0")</td>
                         </tr>
                     }
-                    <tr><td><strong>Total</strong></td><td><strong>@status.MpdTotal.Format()</strong></td><td><strong>@status.IncidentTotal.Format()</strong></td></tr>
+                    <tr><td><strong>Total</strong></td><td><strong>@status.MpdTotal.Format()</strong></td><td><strong>@status.IncidentTotal.Format()</strong></td><td><strong>@status.StPaulTotal.Format()</strong></td></tr>
                 </tbody>
             </table>
         </div>
         <p class="field-hint">
             Imports are loaded one year at a time and are safe to interrupt: a restart (including a deploy) repeats only the year that was running.
         </p>
+        @if (status.StPaulTotal > 0)
+        {
+            <p class="field-hint">
+                St. Paul publishes no coordinates, so its rows are placed from the city's address points by block label.
+                @status.StPaulUnplaced.Format() of @status.StPaulTotal.Format() (@((status.StPaulUnplaced / (double)status.StPaulTotal).ToString("P1"))) matched no block and have no location.
+                Police activity that isn't a reported offense (proactive visits, community events) is not imported.
+            </p>
+        }
     </details>
 
     @if (Model.ImportRunning)

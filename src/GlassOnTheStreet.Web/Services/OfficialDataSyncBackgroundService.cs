@@ -21,6 +21,8 @@ public record ExpectedTask(string Key, string Description, IReadOnlyList<string>
 ///   CarImport-v2-{year}    the four car-related categories shown on the map (Reports). v2: rerun after
 ///                          the service-area box was widened past 45.05 (far north Minneapolis was being rejected)
 ///   IncidentImport-{year}  the full MPD feed, every offense (MpdIncidents)
+///   StPaulImport-{year}    St. Paul's full feed, every offense (MpdIncidents with City = StPaul). Its own step,
+///                          so a failure on either city's side can't hold up the other's history
 ///   IncidentReconcile-*    once, every month since 2019 compared with the city's own statistics and made to match.
 ///                          Needed because MPD posts records weeks or months late and withdraws or revises others,
 ///                          which a one-time additive import never sees. The daily sync repeats this for the last
@@ -66,6 +68,8 @@ public class OfficialDataSyncBackgroundService(
 
     public static string IncidentImportKey(int year) => $"IncidentImport-{year}";
 
+    public static string StPaulImportKey(int year) => $"StPaulImport-{year}";
+
     /// <summary>The startup tasks, in the order they run, for the admin Data status panel.</summary>
     public static IReadOnlyList<ExpectedTask> ExpectedTasks(int currentYear)
     {
@@ -82,6 +86,11 @@ public class OfficialDataSyncBackgroundService(
         for (var year = FirstYear; year <= currentYear; year++)
         {
             tasks.Add(new ExpectedTask(IncidentImportKey(year), $"All MPD offenses, {year}", []));
+        }
+
+        for (var year = FirstYear; year <= currentYear; year++)
+        {
+            tasks.Add(new ExpectedTask(StPaulImportKey(year), $"All St. Paul offenses, {year}", []));
         }
 
         return tasks;
@@ -124,6 +133,7 @@ public class OfficialDataSyncBackgroundService(
 
         // Not counted against the daily sync's success: a year of history that failed is retried next tick.
         var historyOk = await RunStepAsync("History import and one-time tasks", RunHistoryAsync, cancellationToken);
+        var stPaulHistoryOk = await RunStepAsync("St. Paul history import", RunStPaulHistoryAsync, cancellationToken);
 
         var today = CentralToday();
         var thisMonth = new DateOnly(today.Year, today.Month, 1);
@@ -155,10 +165,35 @@ public class OfficialDataSyncBackgroundService(
                 result.MonthsChecked, result.MonthsChanged, result.Inserted, result.Updated, result.Deleted, result.DeletesSkipped);
         }, cancellationToken);
 
+        var stPaulImportOk = await RunStepAsync($"St. Paul daily import (last {LookbackDays} days)", async ct =>
+        {
+            using var scope = scopeFactory.CreateScope();
+            var result = await scope.ServiceProvider.GetRequiredService<IStPaulIncidentImportService>().ImportRangeAsync(today.AddDays(-LookbackDays), today, ct);
+            logger.LogInformation(
+                "Scheduled St. Paul sync: fetched {Fetched}, imported {Imported} new, skipped {SkippedDuplicate} duplicate / {SkippedInvalid} invalid",
+                result.Fetched, result.Imported, result.SkippedDuplicate, result.SkippedInvalid);
+        }, cancellationToken);
+
+        var stPaulReconcileOk = await RunStepAsync($"St. Paul reconcile with the feed, last {ReconcileMonths} months", async ct =>
+        {
+            using var scope = scopeFactory.CreateScope();
+            var result = await scope.ServiceProvider.GetRequiredService<IStPaulIncidentImportService>()
+                .ReconcileMonthsAsync(thisMonth.AddMonths(-(ReconcileMonths - 1)), thisMonth, ct);
+            logger.LogInformation(
+                "Scheduled St. Paul reconcile: {Checked} months checked, {Changed} differed (added {Inserted}, updated {Updated}, removed {Deleted}, kept {Skipped})",
+                result.MonthsChecked, result.MonthsChanged, result.Inserted, result.Updated, result.Deleted, result.DeletesSkipped);
+        }, cancellationToken);
+
+        var stPaulOk = stPaulImportOk && stPaulReconcileOk;
+        if (stPaulOk)
+        {
+            await UpdateStatusAsync(s => s.RecordStPaulSyncAsync(), "record the St. Paul sync");
+        }
+
         if (carsOk && incidentsOk && reconcileOk)
         {
-            // A history failure in this same run stays on /admin; the daily data is still current.
-            await UpdateStatusAsync(s => s.RecordSyncAsync(clearFailure: historyOk), "record the sync");
+            // A failure elsewhere in this same run (history, or St. Paul) stays on /admin; MPD's daily data is still current.
+            await UpdateStatusAsync(s => s.RecordSyncAsync(clearFailure: historyOk && stPaulHistoryOk && stPaulOk), "record the sync");
         }
 
         await UpdateStatusAsync(s => s.RecordStepAsync(null), "clear the current step");
@@ -189,8 +224,27 @@ public class OfficialDataSyncBackgroundService(
         return ReferenceEquals(root, ex) ? $"{ex.GetType().Name}: {ex.Message}" : $"{root.GetType().Name}: {root.Message} (in {ex.GetType().Name})";
     }
 
-    /// <summary>Stores when the city last republished its feed. Informational, so a failure is only logged.</summary>
+    /// <summary>Stores when each city last republished its feed. Informational, so a failure is only logged.</summary>
     private async Task CheckFeedAsync(CancellationToken cancellationToken)
+    {
+        await CheckMinneapolisFeedAsync(cancellationToken);
+
+        try
+        {
+            using var scope = scopeFactory.CreateScope();
+            if (await scope.ServiceProvider.GetRequiredService<IStPaulIncidentImportService>().GetFeedLastEditedAsync(cancellationToken) is { } edited)
+            {
+                await scope.ServiceProvider.GetRequiredService<ISyncStatusService>().RecordStPaulFeedEditedAsync(edited, cancellationToken);
+                logger.LogInformation("St. Paul crime feed last edited {Edited:u}", edited);
+            }
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Could not read when St. Paul last updated its crime feed");
+        }
+    }
+
+    private async Task CheckMinneapolisFeedAsync(CancellationToken cancellationToken)
     {
         try
         {
@@ -256,6 +310,17 @@ public class OfficialDataSyncBackgroundService(
         await ReconcileHistoryOnceAsync(reconcileScope.ServiceProvider, today, cancellationToken);
     }
 
+    private async Task RunStPaulHistoryAsync(CancellationToken cancellationToken)
+    {
+        var today = CentralToday();
+        for (var year = FirstYear; year <= today.Year; year++)
+        {
+            await RunChunkAsync(StPaulImportKey(year), [], year, today, async (scope, from, to) =>
+                await scope.ServiceProvider.GetRequiredService<IStPaulIncidentImportService>().ImportRangeAsync(from, to, cancellationToken),
+                cancellationToken);
+        }
+    }
+
     /// <summary>Once: every month since the first year, compared with the feed and made to match. Marked done only when the whole pass finished.</summary>
     public async Task ReconcileHistoryOnceAsync(IServiceProvider services, DateOnly today, CancellationToken cancellationToken)
     {
@@ -291,7 +356,7 @@ public class OfficialDataSyncBackgroundService(
             return 0;
         }
 
-        var rows = await db.MpdIncidents.Where(i => i.Lat == 0 && i.Lng == 0).ToListAsync(cancellationToken);
+        var rows = await db.MpdIncidents.Where(i => i.City == City.Minneapolis && i.Lat == 0 && i.Lng == 0).ToListAsync(cancellationToken);
         foreach (var row in rows)
         {
             row.Lat = null;

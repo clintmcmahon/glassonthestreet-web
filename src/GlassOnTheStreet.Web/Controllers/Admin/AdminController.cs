@@ -16,7 +16,10 @@ public record DataStatus(
     DateOnly? Earliest,
     DateOnly? Latest,
     IReadOnlyList<YearCount> IncidentRowsByYear,
-    int IncidentTotal);
+    int IncidentTotal,
+    IReadOnlyList<YearCount>? StPaulRowsByYear = null,
+    int StPaulTotal = 0,
+    int StPaulUnplaced = 0);
 
 public record AdminIndexViewModel(
     List<Report> Pending,
@@ -36,6 +39,7 @@ public class AdminController(
     GlassOnTheStreetContext db,
     IOfficialDataImportService importService,
     IMpdIncidentImportService incidentImportService,
+    IStPaulIncidentImportService stPaulImportService,
     ISyncStatusService syncStatusService) : Controller
 {
     private const int PageSize = 100;
@@ -78,7 +82,7 @@ public class AdminController(
 
         var dataStatus = await GetDataStatusAsync(cancellationToken);
 
-        return View(new AdminIndexViewModel(pending, recent, importService.IsRunning || incidentImportService.IsRunning, currentPage, totalPages, totalRecent, lastSyncedAt, await syncStatusService.GetLastFailureAsync(cancellationToken), dataStatus, sync));
+        return View(new AdminIndexViewModel(pending, recent, importService.IsRunning || incidentImportService.IsRunning || stPaulImportService.IsRunning, currentPage, totalPages, totalRecent, lastSyncedAt, await syncStatusService.GetLastFailureAsync(cancellationToken), dataStatus, sync));
     }
 
     private async Task<DataStatus> GetDataStatusAsync(CancellationToken cancellationToken)
@@ -98,20 +102,27 @@ public class AdminController(
 
         // Grouped by date in SQL (about 2,800 rows) and rolled up to years here.
         var incidentDays = await db.MpdIncidents
-            .GroupBy(i => i.OccurredDate)
-            .Select(g => new { Date = g.Key, Count = g.Count() })
+            .GroupBy(i => new { i.City, i.OccurredDate })
+            .Select(g => new { g.Key.City, Date = g.Key.OccurredDate, Count = g.Count() })
             .ToListAsync(cancellationToken);
-        var incidentsByYear = incidentDays
+        List<YearCount> ByYear(City city) => incidentDays
+            .Where(d => d.City == city)
             .GroupBy(d => d.Date.Year)
             .OrderBy(g => g.Key)
             .Select(g => new YearCount(g.Key, g.Sum(d => d.Count)))
             .ToList();
+        var incidentsByYear = ByYear(City.Minneapolis);
+        var stPaulByYear = ByYear(City.StPaul);
+
+        // St. Paul rows whose block label matched no address: shown so a drop in the match rate is noticed.
+        var stPaulUnplaced = await db.MpdIncidents.CountAsync(i => i.City == City.StPaul && i.Lat == null, cancellationToken);
 
         return new DataStatus(
             byYear, dates.Count,
             dates.Count == 0 ? null : dates.Min(),
             dates.Count == 0 ? null : dates.Max(),
-            incidentsByYear, incidentsByYear.Sum(y => y.Count));    }
+            incidentsByYear, incidentsByYear.Sum(y => y.Count),
+            stPaulByYear, stPaulByYear.Sum(y => y.Count), stPaulUnplaced);    }
 
     [HttpPost("password")]
     [Microsoft.AspNetCore.Mvc.ValidateAntiForgeryToken]

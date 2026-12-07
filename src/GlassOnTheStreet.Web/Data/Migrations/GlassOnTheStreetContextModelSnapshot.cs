@@ -71,6 +71,9 @@ namespace GlassOnTheStreet.Web.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("varchar(20)");
 
+                    b.Property<int>("City")
+                        .HasColumnType("int");
+
                     b.Property<string>("CrimeAgainst")
                         .HasMaxLength(30)
                         .HasColumnType("varchar(30)");
@@ -128,6 +131,8 @@ namespace GlassOnTheStreet.Web.Data.Migrations
                         .IsUnique();
 
                     b.HasIndex("OccurredDate");
+
+                    b.HasIndex("City", "OccurredDate");
 
                     b.ToTable("MpdIncidents");
                 });
@@ -326,6 +331,12 @@ namespace GlassOnTheStreet.Web.Data.Migrations
                         .HasColumnType("datetime(6)");
 
                     b.Property<DateTime>("LastSyncedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("StPaulFeedLastEditedAt")
+                        .HasColumnType("datetime(6)");
+
+                    b.Property<DateTime?>("StPaulLastSyncedAt")
                         .HasColumnType("datetime(6)");
 
                     b.HasKey("Id");
