@@ -1,6 +1,7 @@
-// /map: MPD offenses aggregated to the block and drawn with clusters, hover cards and an optional
-// heatmap, plus resident-submitted reports on top. Mapbox GL JS draws it, with the access token and
-// style from window.GOTS_MAP. Every string that comes from the API goes into the page through esc().
+// /map and /st-paul/map: both cities' police data aggregated to the block and drawn with clusters, hover
+// cards and an optional heatmap, plus resident-submitted reports on top. The map always draws both cities;
+// the summary panels are for the page's city (window.GOTS_MAP.city). Mapbox GL JS draws it, with the access
+// token and style from window.GOTS_MAP. Every string that comes from the API goes into the page through esc().
 (function () {
   "use strict";
 
@@ -10,6 +11,8 @@
   if (!GL || !frame) return;
 
   var fmt = function (n) { return formatNumber(n); };
+  var CITY = cfg.city === "st-paul" ? "st-paul" : "minneapolis";
+  var UNIT = CITY === "st-paul" ? "incidents" : "offenses";
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
   // One orange ramp, light to dark, that matches the rest of the site. Residents get their own
@@ -102,8 +105,9 @@
     document.getElementById("layer-wards").checked = state.wards;
   }
 
-  function query() {
+  function query(city) {
     var p = new URLSearchParams();
+    p.set("city", city);
     p.set("group", state.group);
     if (state.range === "custom") { p.set("from", state.from); p.set("to", state.to); }
     else p.set("range", state.range);
@@ -122,13 +126,13 @@
     container: "map",
     style: cfg.style,
     projection: "mercator",
-    center: [-93.265, 44.978],
+    center: cfg.center || [-93.265, 44.978],
     zoom: 11.2,
     minZoom: 9,
     maxZoom: 18.5,
     maxBounds: [[-93.6, 44.78], [-92.9, 45.17]],
     attributionControl: true,
-    customAttribution: "MPD open data"
+    customAttribution: "Minneapolis and St. Paul open data"
   });
   window.__gotsMap = map; // handy in the console and for tests
 
@@ -285,19 +289,28 @@
     }).join("") + "</ul>";
   }
 
-  function periodText() {
-    return meta ? rangeLabel(meta.from, meta.to) : "";
+  // Each city's period: presets count back from that city's own latest published date.
+  function cityMeta(slug) {
+    return meta && meta.cities ? meta.cities[slug] || null : null;
+  }
+
+  function periodText(slug) {
+    var m = cityMeta(slug) || meta;
+    return m ? rangeLabel(m.from, m.to) : "";
   }
 
   function blockCard(p, withLink) {
     var place = [p.h, Number(p.w) > 0 ? "Ward " + p.w : null].filter(Boolean).map(esc).join(" &middot; ");
     var n = Number(p.n);
+    var m = cityMeta(p.c);
+    var unit = m ? (n === 1 ? m.unitSingular : m.unit) : (n === 1 ? "offense" : "offenses");
     var html = '<div class="mp-title">' + esc(p.a || "Block") + "</div>" +
       (place ? '<div class="mp-sub">' + place + "</div>" : "") +
-      '<div class="mp-big">' + fmt(n) + " <span>offense" + (n === 1 ? "" : "s") + "</span></div>" +
+      '<div class="mp-big">' + fmt(n) + " <span>" + esc(unit) + "</span></div>" +
       barsHtml(parseTop(p.t)) +
-      '<div class="mp-foot">' + esc(periodText()) + "</div>";
-    if (withLink && p.h) {
+      '<div class="mp-foot">' + esc([m ? m.source : "", periodText(p.c)].filter(Boolean).join(", ")) + "</div>";
+    // Neighborhood pages exist for Minneapolis only so far.
+    if (withLink && p.h && p.c !== "st-paul") {
       html += '<div class="mp-links"><a href="/neighborhoods/' + esc(slug(p.h)) + '">Open ' + esc(p.h) + " page</a></div>";
     }
     return html;
@@ -305,10 +318,11 @@
 
   function clusterCard(p, extra) {
     var blocks = Number(p.point_count);
-    var html = '<div class="mp-big">' + fmt(Number(p.sum)) + " <span>offenses</span></div>" +
+    // A cluster can hold both cities, whose rows count different things (offenses, incidents), hence "crimes".
+    var html = '<div class="mp-big">' + fmt(Number(p.sum)) + " <span>crimes</span></div>" +
       '<div class="mp-sub">across ' + fmt(blocks) + " blocks</div>";
     if (extra) html += extra;
-    return html + '<div class="mp-foot">' + esc(periodText()) + " &middot; click to zoom in</div>";
+    return html + '<div class="mp-foot">' + esc(periodText(CITY)) + " &middot; click to zoom in</div>";
   }
 
   // getClusterLeaves/getClusterExpansionZoom take a callback in some builds and return a promise in
@@ -523,9 +537,10 @@
   }
 
   function wardCountLine(n) {
-    if (!summaryLoaded) return "";
+    // The overlay is Minneapolis's wards; on the St. Paul page the summary's ward counts are St. Paul's, so none is shown.
+    if (!summaryLoaded || CITY !== "minneapolis") return "";
     return '<div class="mp-big">' + fmt(wardCounts[n] || 0) + " <span>" + esc(scopeNoun()) + "</span></div>" +
-      '<div class="mp-foot">' + esc(periodText()) + ", MPD data</div>";
+      '<div class="mp-foot">' + esc(periodText("minneapolis")) + ", MPD data</div>";
   }
 
   function wardCard(n, full) {
@@ -646,10 +661,10 @@
   }
 
   function scopeNoun() {
-    if (state.group === "car") return "car-related offenses";
-    if (state.group === "all") return "offenses, all crimes";
+    if (state.group === "car") return "car-related " + UNIT;
+    if (state.group === "all") return UNIT + ", all crimes";
     var option = groupSelect.options[groupSelect.selectedIndex];
-    return (option ? option.textContent.toLowerCase() : "") + " offenses";
+    return (option ? option.textContent.toLowerCase() : "") + " " + UNIT;
   }
 
   function periodWords() {
@@ -693,6 +708,20 @@
 
   var baseStatus = "";
 
+  // "Minneapolis: 1,234 offenses on 800 blocks, Nov 7 to Dec 6 (12 more have no location). St. Paul: ...", the
+  // page's own city first.
+  function statusText(m) {
+    var slugs = Object.keys(m.cities || {}).sort(function (a, b) { return (a === CITY ? -1 : 0) - (b === CITY ? -1 : 0); });
+    if (!slugs.length) return fmt(m.total) + " offenses on " + fmt(m.blocks) + " blocks, " + rangeLabel(m.from, m.to) + ".";
+    var parts = slugs.map(function (slug) {
+      var c = m.cities[slug];
+      return c.name + ": " + fmt(c.total) + " " + c.unit + " on " + fmt(c.blocks) + " blocks, " + rangeLabel(c.from, c.to) +
+        (c.unlocated > 0 ? " (" + fmt(c.unlocated) + " more have no location)" : "");
+    });
+    var anyUnlocated = slugs.some(function (slug) { return m.cities[slug].unlocated > 0; });
+    return parts.join(". ") + "." + (anyUnlocated ? " Those are counted but not drawn." : "");
+  }
+
   function setStatus(text) {
     baseStatus = text;
     document.getElementById("map-status").textContent = text;
@@ -709,7 +738,9 @@
 
   function loadResidents() {
     if (!state.residents) { showResidentCount(0); return Promise.resolve(); }
-    var p = new URLSearchParams({ source: "resident", from: meta.from });
+    // Residents in both cities: from the earlier of the two cities' start dates.
+    var froms = meta.cities ? Object.keys(meta.cities).map(function (k) { return meta.cities[k].from; }) : [meta.from];
+    var p = new URLSearchParams({ source: "resident", from: froms.sort()[0] });
     if (state.range === "custom") p.set("to", meta.to);
     return fetch("/api/reports?" + p.toString())
       .then(function (r) { return r.ok ? r.json() : EMPTY; })
@@ -723,7 +754,7 @@
   function refresh() {
     if (state.range === "custom" && !(state.from && state.to)) return;
     var id = ++requestId;
-    var qs = query();
+    var qs = query(CITY);
     frame.classList.add("is-loading");
     hideHover();
     if (stickyPopup) { stickyPopup.remove(); stickyPopup = null; } // its numbers are about to be stale
@@ -731,7 +762,7 @@
     syncUrl();
 
     Promise.all([
-      fetch("/api/map/blocks?" + qs).then(function (r) { if (!r.ok) throw new Error("blocks " + r.status); return r.json(); }),
+      fetch("/api/map/blocks?" + query("all")).then(function (r) { if (!r.ok) throw new Error("blocks " + r.status); return r.json(); }),
       fetch("/api/map/summary?" + qs).then(function (r) { if (!r.ok) throw new Error("summary " + r.status); return r.json(); })
     ]).then(function (results) {
       if (id !== requestId) return;
@@ -741,8 +772,7 @@
       map.getSource("blocks").setData(geojson);
       map.getSource("blocks-raw").setData(geojson);
       renderSummary(results[1]);
-      setStatus(fmt(meta.total) + " offenses on " + fmt(meta.blocks) + " blocks, " + rangeLabel(meta.from, meta.to) +
-        (meta.unlocated > 0 ? ". " + fmt(meta.unlocated) + " more have no location in MPD's data, so they are counted but not drawn." : ""));
+      setStatus(statusText(meta));
       return loadResidents();
     }).catch(function () {
       if (id === requestId) setStatus("The map data couldn't load. Try refreshing the page.");

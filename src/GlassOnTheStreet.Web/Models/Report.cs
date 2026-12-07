@@ -76,6 +76,10 @@ public class Report
 {
     public int Id { get; set; }
 
+    // Which city the report is in, from the city boundaries at submission. Every row before St. Paul was added is
+    // Minneapolis, which is 0, so they need no backfill.
+    public City City { get; set; } = City.Minneapolis;
+
     [Required]
     public DateOnly ReportedDate { get; set; }
 

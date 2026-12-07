@@ -22,8 +22,49 @@ public class BlockAnchorService(
     IGeocodingService geocodingService,
     IIntersectionFinder intersectionFinder,
     ILocationPrivacyService privacyService,
-    ILogger<BlockAnchorService> logger) : IBlockAnchorService
+    ILogger<BlockAnchorService> logger,
+    IStPaulBlockIndex? stPaulBlocks = null) : IBlockAnchorService
 {
+    // How far a St. Paul point may be from the block midpoint it is given when the address has no house number.
+    private const double NearestOnStreetMeters = 250;
+    private const double NearestAnyMeters = 120;
+
+    public Task<BlockAnchor> SnapAsync(decimal lat, decimal lng, City city, CancellationToken cancellationToken = default) =>
+        city == City.StPaul && stPaulBlocks is not null
+            ? SnapStPaulAsync(lat, lng, stPaulBlocks, cancellationToken)
+            : SnapAsync(lat, lng, cancellationToken);
+
+    /// <summary>
+    /// 1. Reverse geocode to a house number and street and take that block's midpoint from the address points.
+    /// 2. No house number: the nearest block midpoint on that street. 3. No street: the nearest block midpoint at all.
+    /// 4. Failing those, the coarse grid. Never the precise point.
+    /// </summary>
+    private async Task<BlockAnchor> SnapStPaulAsync(decimal lat, decimal lng, IStPaulBlockIndex index, CancellationToken cancellationToken)
+    {
+        var address = await geocodingService.ReverseGeocodeAddressAsync(lat, lng, cancellationToken);
+        if (address?.Road is { } road)
+        {
+            if (MpdAddress.ParseHouseNumber(address.HouseNumber) is int number && index.LocateAddress(number, road) is { } block)
+            {
+                return new BlockAnchor(block.Lat, block.Lng, "stp-block");
+            }
+
+            if (index.Nearest(lat, lng, road, NearestOnStreetMeters) is { } onStreet)
+            {
+                return new BlockAnchor(onStreet.Lat, onStreet.Lng, "stp-nearest-on-street");
+            }
+        }
+
+        if (index.Nearest(lat, lng, null, NearestAnyMeters) is { } near)
+        {
+            return new BlockAnchor(near.Lat, near.Lng, "stp-nearest");
+        }
+
+        logger.LogWarning("No St. Paul block anchor found for a submission (street {Road}); using the coarse grid", address?.Road);
+        var (gridLat, gridLng) = privacyService.SnapToCoarseGrid(lat, lng);
+        return new BlockAnchor(gridLat, gridLng, "coarse-grid");
+    }
+
     public async Task<BlockAnchor> SnapAsync(decimal lat, decimal lng, CancellationToken cancellationToken = default)
     {
         var address = await geocodingService.ReverseGeocodeAddressAsync(lat, lng, cancellationToken);

@@ -1,7 +1,7 @@
 @inject IConfiguration Configuration
 @{
-    ViewData["Title"] = "Report a Car Break-In in Minneapolis | Glass on the Street";
-    ViewData["Description"] = "Report a Minneapolis car break-in in under 30 seconds. Your exact location is never stored, only the middle of your block.";
+    ViewData["Title"] = "Report a Car Break-In in Minneapolis or St. Paul | Glass on the Street";
+    ViewData["Description"] = "Report a Minneapolis or St. Paul car break-in in under 30 seconds. Your exact location is never stored, only the middle of your block.";
     var turnstileSiteKey = Configuration["Captcha:TurnstileSiteKey"];
     var mapboxStyle = Configuration["Mapbox:StyleUrl"] is { Length: > 0 } customStyle ? customStyle : "mapbox://styles/mapbox/light-v11";
     var mapConfig = System.Text.Json.JsonSerializer.Serialize(new { token = Configuration["Mapbox:AccessToken"], style = mapboxStyle });
@@ -17,11 +17,11 @@
 
 <div class="page page-narrow">
     <p class="kicker">Report</p>
-    <h1 style="font-size: 1.9rem;">Report a car break-in in Minneapolis</h1>
+    <h1 style="font-size: 1.9rem;">Report a car break-in in Minneapolis or St. Paul</h1>
     <p class="lede" style="font-size: 1rem;">
-        Takes about 30 seconds. Your exact location is never stored — it's
+        Takes about 30 seconds. Your exact location is never stored: it's
         snapped to the middle of your block before your report is saved.
-        Reports help MPD and council offices see where and when break-ins cluster.
+        Reports help police and council offices in both cities see where and when break-ins cluster.
     </p>
 
     <form id="report-form">
@@ -30,7 +30,7 @@
 
         <label>Location</label>
         <p class="field-hint">Search an address or cross street, or tap the map to place it.</p>
-        <input type="text" id="address-search" placeholder="e.g. 26th St & Lyndale Ave S" />
+        <input type="text" id="address-search" placeholder="e.g. 26th St & Lyndale Ave S, or Grand Ave & Victoria St" />
         <div class="map-frame" style="height: 320px; margin-top: 0.75rem;">
             <div id="picker-map"></div>
         </div>

@@ -85,18 +85,47 @@ public static class MpdAddress
         }
 
         var address = mpdAddress.Trim();
-        var match = Regex.Match(address, @"^(\d{4})XX\s+(.+)$");
+
+        // MPD's "0048XX 13TH AVE S", and St. Paul's "4XX RANDOLPH AVE" or older "130X UNIVERSITY AV W": the X's stand
+        // for digits, so the block is the lower bound rounded down to the hundred.
+        var match = Regex.Match(address, @"^(\d{0,5})(X{1,3})\s+(.+)$");
         if (match.Success)
         {
-            return $"{int.Parse(match.Groups[1].Value) * 100} block of {TitleStreet(match.Groups[2].Value)}";
+            var low = (match.Groups[1].Value.Length == 0 ? 0 : int.Parse(match.Groups[1].Value)) * (int)Math.Pow(10, match.Groups[2].Value.Length);
+            return $"{low / 100 * 100} block of {TitleStreet(match.Groups[3].Value)}";
         }
 
-        return string.Join(" & ", address.Split('/', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Select(TitleStreet));
+        // Intersections: MPD writes "A / B", St. Paul "A AND B" or "A & B". St. Paul cuts the cross street short
+        // downtown ("CEDAR ST AND 10"), where every numbered street is a Street, so a bare number is "10th St".
+        return string.Join(" & ", Regex.Split(address, @"\s*/\s*|\s+AND\s+|\s*&\s*")
+            .Where(part => part.Length > 0)
+            .Select(part => Regex.IsMatch(part, @"^\d+$") ? Ordinal(part) + " St" : TitleStreet(part)));
     }
 
-    private static string TitleStreet(string street) =>
-        string.Join(' ', street.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(token =>
+    private static readonly HashSet<string> NumberedStreetTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ST", "AVE", "AV", "RD", "PL", "TER", "TERR", "CT", "LN", "DR", "WAY"
+    };
+
+    /// <summary>"10" becomes "10th", "2" "2nd", "11" "11th".</summary>
+    private static string Ordinal(string number)
+    {
+        var n = int.Parse(number);
+        var suffix = (n % 100) is 11 or 12 or 13 ? "th" : (n % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" };
+        return number.TrimStart('0') + suffix;
+    }
+
+    private static string TitleStreet(string street)
+    {
+        var tokens = street.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return string.Join(' ', tokens.Select((token, i) =>
         {
+            // St. Paul writes "7 ST E" where MPD writes "7TH ST E".
+            if (i == 0 && tokens.Length > 1 && Regex.IsMatch(token, @"^\d+$") && NumberedStreetTypes.Contains(tokens[1]))
+            {
+                return Ordinal(token);
+            }
+
             if (KeepUpper.Contains(token))
             {
                 return token.ToUpperInvariant();
@@ -110,6 +139,7 @@ public static class MpdAddress
 
             return char.ToUpperInvariant(token[0]) + token[1..].ToLowerInvariant();
         }));
+    }
 
     /// <summary>Leading digits of an OSM house number ("4836", "4836A", "4836-4838"), or null.</summary>
     public static int? ParseHouseNumber(string? houseNumber)

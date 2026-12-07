@@ -17,6 +17,7 @@ public class ReportsApiController(
     ICaptchaService captchaService,
     IGeocodingService geocodingService,
     IReportStatsService statsService,
+    ICityLocator cityLocator,
     ILogger<ReportsApiController> logger) : ControllerBase
 {
     [HttpGet]
@@ -158,22 +159,29 @@ public class ReportsApiController(
         //   if (!await captchaService.VerifyAsync(submission.CaptchaToken, HttpContext.Connection.RemoteIpAddress?.ToString(), cancellationToken))
         //       return BadRequest(new { error = "Captcha verification failed." });
 
-        if (!geofenceService.IsWithinServiceArea(submission.Lat, submission.Lng))
+        // The box is a cheap first screen; the city boundaries decide. A report has to be in one of the two cities,
+        // since it's shown beside that city's police data.
+        if (!geofenceService.IsWithinServiceArea(submission.Lat, submission.Lng) ||
+            cityLocator.Locate(submission.Lat, submission.Lng) is not { } city)
         {
-            return BadRequest(new { error = "Location must be within the Minneapolis metro area." });
+            return BadRequest(new { error = "Location must be in Minneapolis or St. Paul." });
         }
 
         // The submitted point is used only to find the block's anchor (the
-        // midpoint MPD would use) and is never stored.
-        var anchor = await blockAnchorService.SnapAsync(submission.Lat, submission.Lng, cancellationToken);
+        // midpoint the city's own records use) and is never stored.
+        var anchor = await blockAnchorService.SnapAsync(submission.Lat, submission.Lng, city.City, cancellationToken);
         var (displayLat, displayLng) = (anchor.Lat, anchor.Lng);
 
-        // Best-effort only -- reverse geocoding the already-anonymized point
-        // purely to power the neighborhood stat, never blocks a submission.
-        var neighborhood = await geocodingService.ReverseGeocodeNeighborhoodAsync(displayLat, displayLng, cancellationToken);
+        // Minneapolis: best-effort reverse geocoding of the already-anonymized point, purely to power the
+        // neighborhood stat; it never blocks a submission. St. Paul: the district council the point is in, named as
+        // the city's crime feed names it, so a report and the city's rows for the same district match.
+        var neighborhood = city.City == City.StPaul
+            ? city.District
+            : await geocodingService.ReverseGeocodeNeighborhoodAsync(displayLat, displayLng, cancellationToken);
 
         var report = new Report
         {
+            City = city.City,
             ReportedDate = submission.ReportedDate,
             DisplayLat = displayLat,
             DisplayLng = displayLng,
@@ -191,12 +199,13 @@ public class ReportsApiController(
         db.Reports.Add(report);
         await db.SaveChangesAsync(cancellationToken);
 
-        logger.LogInformation("New report {ReportId} submitted for {ReportedDate}, pending review (anchor: {AnchorMethod})", report.Id, report.ReportedDate, anchor.Method);
+        logger.LogInformation("New {City} report {ReportId} submitted for {ReportedDate}, pending review (anchor: {AnchorMethod})", city.City, report.Id, report.ReportedDate, anchor.Method);
 
         return CreatedAtAction(nameof(GetReports), new { id = report.Id }, new
         {
             report.Id,
-            showPoliceLink = submission.PoliceReported != true
+            showPoliceLink = submission.PoliceReported != true,
+            city = Infrastructure.CityInfo.For(city.City).Slug
         });
     }
 }
