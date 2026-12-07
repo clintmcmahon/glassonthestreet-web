@@ -1,15 +1,20 @@
 @using System.Globalization
+@using GlassOnTheStreet.Web.Infrastructure
 @inject IConfiguration Configuration
 @* "Cite this page": a ready-to-paste citation with the retrieval date and the date the data runs through. *@
 @model (string Title, string Path, DateOnly Through)
 @{
     var baseUrl = (Configuration["Site:BaseUrl"] ?? $"{Context.Request.Scheme}://{Context.Request.Host}").TrimEnd('/');
     var today = DateTime.UtcNow.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture);
+    // St. Paul pages put their city in ViewData; every other page cites MPD.
+    var source = (ViewData["City"] as CityInfo)?.City == GlassOnTheStreet.Web.Models.City.StPaul
+        ? "Saint Paul Police Department, via City of Saint Paul open data"
+        : "Minneapolis Police Department, via City of Minneapolis open data";
 }
 <details class="cite-box">
     <summary>Cite this page</summary>
     <blockquote class="method-cite">
         Glass on the Street. (@DateTime.UtcNow.Year). <em>@Model.Title</em>. Retrieved @today, from @baseUrl@Model.Path.
-        Data: Minneapolis Police Department, via City of Minneapolis open data, through @Model.Through.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture).
+        Data: @source, through @Model.Through.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture).
     </blockquote>
 </details>

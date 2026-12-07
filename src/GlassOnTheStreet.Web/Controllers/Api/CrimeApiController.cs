@@ -1,8 +1,10 @@
+using GlassOnTheStreet.Web.Infrastructure;
 using GlassOnTheStreet.Web.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace GlassOnTheStreet.Web.Controllers.Api;
 
+/// <summary>Everything behind /crime and /st-paul/crime. <c>city</c> is "minneapolis" (the default) or "st-paul".</summary>
 [ApiController]
 [Route("api/crime")]
 public class CrimeApiController(ICrimeStatsService crimeStats) : ControllerBase
@@ -10,13 +12,14 @@ public class CrimeApiController(ICrimeStatsService crimeStats) : ControllerBase
     [HttpGet]
     [ResponseCache(Duration = 300, Location = ResponseCacheLocation.Client)]
     public async Task<IActionResult> Get(
-        [FromQuery] string? category, [FromQuery] string? neighborhood, [FromQuery] int? ward,
+        [FromQuery] string? category, [FromQuery] string? neighborhood, [FromQuery] int? ward, [FromQuery] string? city,
         [FromQuery] string? sort, CancellationToken cancellationToken)
     {
         var filter = new CrimeFilter(
             CrimeGroups.Find(category)?.Key,
             string.IsNullOrWhiteSpace(neighborhood) ? null : neighborhood.Trim(),
-            ward);
+            ward,
+            CityInfo.Parse(city).City);
 
         var data = await crimeStats.GetCrimeAsync(filter, string.Equals(sort, "rate", StringComparison.OrdinalIgnoreCase), cancellationToken);
 
@@ -34,6 +37,7 @@ public class CrimeApiController(ICrimeStatsService crimeStats) : ControllerBase
 
         return Ok(new
         {
+            city = CityInfo.Parse(city).Slug,
             years = data.Years,
             currentYear = data.CurrentYear,
             through = data.Through.ToString("yyyy-MM-dd"),

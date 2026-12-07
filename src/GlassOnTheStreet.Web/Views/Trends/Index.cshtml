@@ -5,9 +5,19 @@
 @{
     var baseUrl = (Configuration["Site:BaseUrl"] ?? $"{Context.Request.Scheme}://{Context.Request.Host}").TrimEnd('/');
     var months = new[] { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
-    ViewData["Title"] = "Minneapolis Auto Theft and Break-In Trends | Glass on the Street";
+
+    // Served at /trends (Minneapolis) and /st-paul/trends. The Minneapolis copy is unchanged from before St. Paul.
+    var city = ViewData["City"] as CityInfo ?? CityInfo.Minneapolis;
+    var isStPaul = city.City == GlassOnTheStreet.Web.Models.City.StPaul;
+    var path = city.PathPrefix + "/trends";
+    var recorded = isStPaul ? "St. Paul police have recorded" : "MPD has recorded";
+    var noun = isStPaul ? "incidents" : "reports";
+
+    ViewData["Title"] = $"{city.Name} Auto Theft and Break-In Trends | Glass on the Street";
     ViewData["OgImage"] = "/og/trends.png";
-    ViewData["Description"] = "Minneapolis car break-in, auto theft and vandalism trends from MPD data, 2019 to today. Compare years and filter by category, ward and neighborhood.";
+    ViewData["Description"] = isStPaul
+        ? "St. Paul car break-in, auto theft and vandalism trends from St. Paul police data, 2019 to today. Compare years and filter by category, ward and district."
+        : "Minneapolis car break-in, auto theft and vandalism trends from MPD data, 2019 to today. Compare years and filter by category, ward and neighborhood.";
 
     var current = Model.SamePeriod[^1];
     var prior = Model.SamePeriod[^2];
@@ -19,25 +29,47 @@
 }
 
 @section StructuredData {
-    @Html.Raw(StructuredData.Tag(StructuredData.Dataset(baseUrl, "/trends",
-        "Minneapolis car break-in, auto theft and vandalism trends, 2019 to today",
-        "Monthly and year-over-year counts of MPD-reported theft from motor vehicle, motor vehicle theft, vehicle parts theft and property damage in Minneapolis, with neighborhood and ward rankings.",
-        "Minneapolis, Minnesota", Model.Through, "/api/trends")))
+    @Html.Raw(StructuredData.Tag(StructuredData.Dataset(baseUrl, path,
+        $"{city.Name} car break-in, auto theft and vandalism trends, 2019 to today",
+        isStPaul
+            ? "Monthly and year-over-year counts of St. Paul police-reported theft from auto, auto theft, auto parts theft and criminal damage, with district council and ward rankings."
+            : "Monthly and year-over-year counts of MPD-reported theft from motor vehicle, motor vehicle theft, vehicle parts theft and property damage in Minneapolis, with neighborhood and ward rankings.",
+        isStPaul ? "Saint Paul, Minnesota" : "Minneapolis, Minnesota", Model.Through, isStPaul ? "/api/trends?city=st-paul" : "/api/trends")))
 }
 
-<div class="page" id="trends" data-first-year="@firstYear">
-    <p class="kicker">Minneapolis</p>
-    <h1 class="display" style="font-size: 2.2rem; max-width: 760px;">Minneapolis car break-in and auto theft trends</h1>
+<div class="page" id="trends" data-first-year="@firstYear"
+     data-city="@(isStPaul ? city.Slug : null)" data-recorded="@recorded" data-unit="@(isStPaul ? "incidents" : null)"
+     data-all-phrase="@(isStPaul ? "incidents in these categories" : null)"
+     data-area-label="@(isStPaul ? "Districts" : null)" data-source="@(isStPaul ? "Saint Paul Police Department open data" : null)">
+    <p class="kicker">@city.Name</p>
+    <h1 class="display" style="font-size: 2.2rem; max-width: 760px;">@city.Name car break-in and auto theft trends</h1>
+    <partial name="_CitySwitch" model="@("/trends")" />
     <p class="lede" style="max-width: 720px;">
-        Minneapolis Police Department records for theft from vehicles, vehicle theft, parts theft
-        and property damage, @firstYear to today.
+        @if (isStPaul)
+        {
+            <text>
+                St. Paul Police Department records for theft from autos, auto theft, auto parts theft and criminal damage,
+                @firstYear to today. St. Paul counts one incident per case, so these numbers aren't directly comparable with
+                Minneapolis's offense counts.
+            </text>
+        }
+        else
+        {
+            <text>
+                Minneapolis Police Department records for theft from vehicles, vehicle theft, parts theft
+                and property damage, @firstYear to today.
+            </text>
+        }
     </p>
 
-    <partial name="_CarCallout" />
+    @if (!isStPaul)
+    {
+        <partial name="_CarCallout" />
+    }
 
     <p id="trends-headline" class="trends-headline">
-        Through @Model.Through.ToString("MMM d, yyyy", CultureInfo.InvariantCulture), MPD has recorded
-        <strong>@current.Format()</strong> reports in these categories since Jan 1@(Change(current, prior, priorYear) is { Length: > 0 } c1 ? $": {c1}" : "").
+        Through @Model.Through.ToString("MMM d, yyyy", CultureInfo.InvariantCulture), @recorded
+        <strong>@current.Format()</strong> @noun in these categories since Jan 1@(Change(current, prior, priorYear) is { Length: > 0 } c1 ? $": {c1}" : "").
     </p>
 
     <div class="trends-filters" role="group" aria-label="Filters">
@@ -54,7 +86,7 @@
         <label class="trends-filter">
             <span>Area</span>
             <select id="filter-area">
-                <option value="">All of Minneapolis</option>
+                <option value="">All of @city.Name</option>
             </select>
         </label>
         <button type="button" id="filter-reset" class="btn-outline trends-reset" hidden>Reset filters</button>
@@ -63,7 +95,7 @@
     <section class="trends-card" id="chart-yoy" aria-labelledby="yoy-title">
         <div class="trends-card-head">
             <div>
-                <h2 id="yoy-title" class="trends-card-title">Reports by month, year over year</h2>
+                <h2 id="yoy-title" class="trends-card-title">@(isStPaul ? "Incidents" : "Reports") by month, year over year</h2>
                 <p class="trends-card-sub">Each line is one year. Hover for every year's count in a month.</p>
             </div>
             <button type="button" class="btn-outline trends-download" data-download="yoy">Download CSV</button>
@@ -90,7 +122,8 @@
         </details>
     </section>
 
-    <section class="trends-card" id="chart-period" aria-labelledby="period-title" data-embed="year-bars" data-embed-scope="car">
+    @* The embed is Minneapolis-only for now, so St. Paul's card offers the PNG but no embed code. *@
+    <section class="trends-card" id="chart-period" aria-labelledby="period-title" data-embed="@(isStPaul ? null : "year-bars")" data-embed-scope="@(isStPaul ? null : "car")">
         <div class="trends-card-head">
             <div>
                 <h2 id="period-title" class="trends-card-title">Same period, every year</h2>
@@ -103,7 +136,7 @@
         <details class="trends-table" data-table open>
             <summary>View as table</summary>
             <table>
-                <thead><tr><th>Year</th><th>Reports Jan 1 to @Model.Through.ToString("MMM d", CultureInfo.InvariantCulture)</th></tr></thead>
+                <thead><tr><th>Year</th><th>@(isStPaul ? "Incidents" : "Reports") Jan 1 to @Model.Through.ToString("MMM d", CultureInfo.InvariantCulture)</th></tr></thead>
                 <tbody>
                     @for (var i = 0; i < Model.Years.Length; i++)
                     {
@@ -118,7 +151,7 @@
         <div class="trends-card-head">
             <div>
                 <h2 id="heat-title" class="trends-card-title">Seasonality</h2>
-                <p class="trends-card-sub">Darker months have more reports. Hover a cell for the count.</p>
+                <p class="trends-card-sub">Darker months have more @noun. Hover a cell for the count.</p>
             </div>
             <button type="button" class="btn-outline trends-download" data-download="heat">Download CSV</button>
         </div>
@@ -143,6 +176,9 @@
         </details>
     </section>
 
+    @* The ward map draws Minneapolis's 13 wards; St. Paul's ward boundaries aren't on the site yet. *@
+    @if (!isStPaul)
+    {
     <section class="trends-card" id="chart-map" aria-labelledby="map-title">
         <div class="trends-card-head">
             <div>
@@ -152,23 +188,24 @@
         </div>
         <div class="trends-canvas" data-canvas></div>
     </section>
+    }
 
     <section class="trends-card" id="chart-areas" aria-labelledby="areas-title">
         <div class="trends-card-head">
             <div>
                 <h2 id="areas-title" class="trends-card-title">Where it's happening</h2>
-                <p class="trends-card-sub">Top 10 by reports so far this year. Counts, not per-resident rates. Click a name to filter the whole page.</p>
+                <p class="trends-card-sub">Top 10 by @noun so far this year. Counts, not per-resident rates. Click a name to filter the whole page.</p>
             </div>
             <button type="button" class="btn-outline trends-download" data-download="areas">Download CSV</button>
         </div>
         <div class="trends-tabs" role="tablist" aria-label="Area type">
-            <button type="button" role="tab" class="trends-tab is-active" data-areas-tab="neighborhoods" aria-selected="true">Neighborhoods</button>
+            <button type="button" role="tab" class="trends-tab is-active" data-areas-tab="neighborhoods" aria-selected="true">@(isStPaul ? "Districts" : "Neighborhoods")</button>
             <button type="button" role="tab" class="trends-tab" data-areas-tab="wards" aria-selected="false">Wards</button>
         </div>
         <div class="trends-canvas" data-canvas></div>
         <details class="trends-table" data-table>
             <summary>View as table</summary>
-            @foreach (var (label, list) in new[] { ("Neighborhoods", Model.Neighborhoods), ("Wards", Model.Wards) })
+            @foreach (var (label, list) in new[] { (isStPaul ? "Districts" : "Neighborhoods", Model.Neighborhoods), ("Wards", Model.Wards) })
             {
                 <table>
                     <caption>@label, Jan 1 to @Model.Through.ToString("MMM d", CultureInfo.InvariantCulture)</caption>
@@ -177,7 +214,7 @@
                         @foreach (var area in list)
                         {
                             <tr>
-                                <td><a href="@area.Url">@area.Name</a></td>
+                                <td>@if (area.Url is not null) { <a href="@area.Url">@area.Name</a> } else { @area.Name }</td>
                                 @foreach (var count in area.Counts) { <td>@count.Format()</td> }
                             </tr>
                         }
@@ -187,8 +224,22 @@
         </details>
     </section>
 
-    <partial name="_Cite" model="@(("Minneapolis car break-in and auto theft trends", "/trends", Model.Through))" />
+    <partial name="_Cite" model="@(($"{city.Name} car break-in and auto theft trends", path, Model.Through))" />
 
+    @if (isStPaul)
+    {
+        <p class="field-hint" style="margin-top: 1.5rem;">
+            Source: this site's import of St. Paul Police Department open data, counted by incident date. The current year runs through
+            the newest date in the city's records (the newest days can be incomplete while the city posts them), and every comparison
+            uses the same calendar window. The four categories are St. Paul's theft-from-auto, auto theft, auto parts theft and criminal
+            damage codes; criminal damage isn't vehicle-specific. St. Paul lists one row per case, under its most serious offense, so a
+            break-in that's part of a bigger case is counted under that case's lead offense. Counts are raw totals, not adjusted for
+            population. <a href="/st-paul/map">See the map</a>, <a href="/st-paul/crime">every St. Paul offense type</a> or
+            <a asp-controller="Methodology" asp-action="Index" asp-fragment="st-paul">the methodology</a>.
+        </p>
+    }
+    else
+    {
     <p class="field-hint" style="margin-top: 1.5rem;">
         Source: this site's import of Minneapolis Police Department open data, counted by report date.
         The current year runs through the newest date in MPD's records (the newest days can be incomplete while MPD posts them), and every comparison uses the same
@@ -199,6 +250,7 @@
         <a asp-controller="Map" asp-action="Index">See the map</a> or browse
         <a asp-controller="Areas" asp-action="Index">every neighborhood and ward</a>.
     </p>
+    }
 </div>
 
 @section Scripts {

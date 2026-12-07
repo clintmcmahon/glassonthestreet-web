@@ -128,6 +128,45 @@
         Resident reports of smashed windows and rifled-through cars are shown as separate dots and rows, never added to an MPD count.
     </p>
 
+    <h2 class="method-h" id="st-paul">St. Paul</h2>
+    <p>
+        St. Paul's numbers come from the St. Paul Police Department's "Crime Incident Report - Dataset" on the city's open data site,
+        imported daily from 2019 on. They appear on the <a href="/st-paul/map">St. Paul map</a>,
+        <a href="/st-paul/crime">crime statistics</a> and <a href="/st-paul/trends">car break-in trends</a>. Bulletins, neighborhood
+        and ward pages, the near-me tool, comparisons and CSV downloads cover Minneapolis only for now.
+    </p>
+    <p>
+        <strong>St. Paul counts cases, MPD counts offenses.</strong> St. Paul lists one row per case, under its most serious offense.
+        MPD lists every offense in a case, so a burglary where something was also stolen is two MPD rows and one St. Paul row. Compare
+        each city with itself over time, not with the other city.
+    </p>
+    <p>
+        <strong>Offense types.</strong> St. Paul publishes 15 offense types, under its own numeric offense codes rather than NIBRS. This
+        site groups them by code, not by the label next to it: in 2022 the city labeled dozens of robberies "Proactive Police Visit"
+        while their codes were right. There is no fraud, intimidation or other-offense category, the only weapon offense is a police
+        report of a firearm discharged in the city, and there are no shots-fired calls. Proactive police visits, community engagement
+        events, foot patrols and death investigations are police activity, not reported crimes, and are left out; in 2025 proactive
+        visits alone were about 21,000 rows.
+    </p>
+    <p>
+        <strong>Locations.</strong> St. Paul publishes a block ("4XX RANDOLPH AVE") or an intersection, never coordinates. This site
+        places each incident at the middle of its block using the city's address points. About 88% match a block and 9% an
+        intersection; the rest are counted but not drawn on the map. "Districts" are St. Paul's 17 district councils as the feed
+        names them. Wards come from the address points, so about 2% of incidents have none.
+    </p>
+    <p>
+        <strong>No per-resident rates yet.</strong> The site's population figures are Minneapolis's, so St. Paul pages show counts and
+        year-over-year change only.
+    </p>
+    <p>"Car-related" in St. Paul means the same four groups, built from St. Paul's codes:</p>
+    <ul>
+        @foreach (var key in new[] { "theft-from-vehicle", "vehicle-theft", "parts-theft", "vandalism" })
+        {
+            var group = CrimeGroups.Find(key)!;
+            <li><strong>@group.Label.</strong> @CrimeGroups.DefinitionFor(group, GlassOnTheStreet.Web.Models.City.StPaul)</li>
+        }
+    </ul>
+
     <h2 class="method-h">Weekly bulletins</h2>
     <p>
         The <a asp-controller="Weekly" asp-action="Index">weekly bulletins</a> cover Monday to Sunday and appear once the whole
@@ -149,7 +188,7 @@
         <li>Times of day are as reported and are often rounded to the hour.</li>
         <li>MPD's data doesn't say whether a car window was smashed or a door was unlocked, which is why this site also collects resident reports.</li>
         <li>Counts are totals, and a ranking of places by count mostly reflects where people live, work and gather. Use the per-resident rates, and the caution above, before drawing conclusions about a neighborhood.</li>
-        <li>This is an independent, resident-run project. It is not affiliated with the Minneapolis Police Department, and nothing here is an official crime statistic.</li>
+        <li>This is an independent, resident-run project. It is not affiliated with either city or its police department, and nothing here is an official crime statistic.</li>
     </ul>
 
     <h2 class="method-h">How to cite this</h2>

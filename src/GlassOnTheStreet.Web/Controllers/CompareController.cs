@@ -24,7 +24,7 @@ public class CompareController(ICrimeStatsService crimeStats) : Controller
         {
             // Citywide plus the three neighborhoods with the most offenses this year.
             keys.Add("minneapolis");
-            keys.AddRange(overview.Neighborhoods.Take(3).Select(n => n.Url[(n.Url.LastIndexOf('/') + 1)..]));
+            keys.AddRange(overview.Neighborhoods.Take(3).Select(n => AreaSlug.For(n.Name)));
         }
 
         var groupKey = CrimeGroups.Find(group)?.Key;

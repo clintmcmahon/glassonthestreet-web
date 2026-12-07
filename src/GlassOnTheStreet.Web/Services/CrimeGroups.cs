@@ -1,3 +1,5 @@
+using GlassOnTheStreet.Web.Models;
+
 namespace GlassOnTheStreet.Web.Services;
 
 /// <param name="IsCrime">False for metrics that aren't counted as crimes (see MpdIncident.IsCrime).</param>
@@ -54,6 +56,45 @@ public static class CrimeGroups
 
     public static CrimeGroup? Find(string? key) =>
         key is not null && ByKey.TryGetValue(key, out var group) ? group : null;
+
+    /// <summary>
+    /// What each group means in St. Paul's feed, by the offense codes <see cref="ClassifyStPaul"/> files under it.
+    /// St. Paul's public dataset covers only these 15 offense types: it has no intimidation, fraud or other offenses,
+    /// and none of MPD's non-crime metrics. Its pages leave those groups out rather than show a zero that only means
+    /// "not published".
+    /// </summary>
+    private static readonly Dictionary<string, string> StPaulDefinitions = new()
+    {
+        ["homicide"] = "St. Paul's homicide codes (100s): murder and non-negligent manslaughter. One per case, not per victim.",
+        ["agg-assault"] = "St. Paul's aggravated assault codes (400s): an attack with a weapon or causing serious injury. Includes domestic aggravated assault.",
+        ["simple-assault"] = "St. Paul's simple assault codes (800s): an attack without a weapon or serious injury.",
+        ["robbery"] = "St. Paul's robbery codes (300s): taking property from a person by force or threat. Includes carjacking.",
+        ["sex-offenses"] = "St. Paul's rape and sex offense codes (200s).",
+        ["burglary"] = "St. Paul's burglary codes (500s): unlawful entry into a building.",
+        ["theft-from-vehicle"] = "St. Paul's theft-from-auto codes (640s): items taken from a car. The city doesn't record whether a window was smashed or a door was unlocked.",
+        ["vehicle-theft"] = "St. Paul's auto theft codes (700s): the whole vehicle taken.",
+        ["parts-theft"] = "St. Paul's theft of auto parts codes (650s): catalytic converters, wheels and similar.",
+        ["shoplifting"] = "St. Paul's shoplifting codes (630s).",
+        ["other-larceny"] = "The rest of St. Paul's theft codes (600s), such as theft from a building.",
+        ["vandalism"] = "St. Paul's criminal damage codes (1400s): graffiti, broken windows and other damage. Not specific to vehicles.",
+        ["arson"] = "St. Paul's arson codes (900s).",
+        ["drugs"] = "St. Paul's narcotics codes (1800s).",
+        ["weapons"] = "Police reports of a firearm discharged in the city (code 2619), the only weapon offense St. Paul publishes. Not the same as MPD's shots-fired calls.",
+        // Not one of the 15: no St. Paul row has landed here since 2019. It's defined so a new code the city starts
+        // publishing still shows up, under this name, instead of silently swelling the total.
+        ["other"] = "A St. Paul offense code outside the groups above.",
+    };
+
+    /// <summary>
+    /// Whether a city's pages offer this group: St. Paul publishes 15 of them. A group with rows is shown anyway
+    /// (see CrimeStatsService), so a code St. Paul adds later is never dropped from the table.
+    /// </summary>
+    public static bool AppliesTo(CrimeGroup group, City city) =>
+        city != City.StPaul || (group.Key != "other" && StPaulDefinitions.ContainsKey(group.Key));
+
+    /// <summary>The group's definition in the city's own terms.</summary>
+    public static string DefinitionFor(CrimeGroup group, City city) =>
+        city == City.StPaul && StPaulDefinitions.TryGetValue(group.Key, out var definition) ? definition : group.Definition;
 
     /// <summary>
     /// St. Paul feed codes that describe police activity, not a reported offense: proactive police visits (9954),
