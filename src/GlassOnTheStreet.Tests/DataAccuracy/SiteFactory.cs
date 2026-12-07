@@ -4,6 +4,7 @@ using GlassOnTheStreet.Web.Services;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,7 +32,11 @@ public sealed class SiteFactory : WebApplicationFactory<Program>
                 services.Remove(descriptor);
             }
 
-            services.AddDbContext<GlassOnTheStreetContext>(o => o.UseInMemoryDatabase(name, root));
+            // Each factory's own InMemoryDatabaseRoot is what keeps test classes' data apart, and each root makes EF build a
+            // new internal service provider. Past twenty in one test run EF turns that into an error; here it's by design.
+            services.AddDbContext<GlassOnTheStreetContext>(o => o
+                .UseInMemoryDatabase(name, root)
+                .ConfigureWarnings(w => w.Ignore(CoreEventId.ManyServiceProvidersCreatedWarning)));
         });
     }
 

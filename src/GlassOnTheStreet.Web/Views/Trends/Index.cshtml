@@ -214,7 +214,7 @@
                         @foreach (var area in list)
                         {
                             <tr>
-                                <td>@if (area.Url is not null) { <a href="@area.Url">@area.Name</a> } else { @area.Name }</td>
+                                <td><a href="@area.Url">@area.Name</a></td>
                                 @foreach (var count in area.Counts) { <td>@count.Format()</td> }
                             </tr>
                         }

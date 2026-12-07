@@ -59,9 +59,9 @@ public interface ICrimeStatsService
     /// <param name="sortByRate">Order the area rankings by offenses per 1,000 residents instead of by count.</param>
     Task<CrimeData> GetCrimeAsync(CrimeFilter filter, bool sortByRate = false, CancellationToken cancellationToken = default);
 
-    /// <summary>Null when the neighborhood slug is unknown.</summary>
-    Task<AreaCrimeSummary?> GetNeighborhoodSummaryAsync(string slug, CancellationToken cancellationToken = default);
+    /// <summary>Null when the neighborhood (in St. Paul, district council) slug is unknown.</summary>
+    Task<AreaCrimeSummary?> GetNeighborhoodSummaryAsync(string slug, City city = City.Minneapolis, CancellationToken cancellationToken = default);
 
     /// <summary>Null when the ward has no data.</summary>
-    Task<AreaCrimeSummary?> GetWardSummaryAsync(int ward, CancellationToken cancellationToken = default);
+    Task<AreaCrimeSummary?> GetWardSummaryAsync(int ward, City city = City.Minneapolis, CancellationToken cancellationToken = default);
 }

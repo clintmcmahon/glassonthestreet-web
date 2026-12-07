@@ -13,30 +13,30 @@ public class CrimeStatsService(IncidentDataCache dataCache, IPopulationService p
         return Compute(dataset, filter, sortByRate);
     }
 
-    public async Task<AreaCrimeSummary?> GetNeighborhoodSummaryAsync(string slug, CancellationToken cancellationToken = default)
+    public async Task<AreaCrimeSummary?> GetNeighborhoodSummaryAsync(string slug, City city = City.Minneapolis, CancellationToken cancellationToken = default)
     {
-        var dataset = await dataCache.GetAsync(cancellationToken);
+        var dataset = await dataCache.GetAsync(city, cancellationToken);
         if (!dataset.NeighborhoodBySlug.TryGetValue(slug.ToLowerInvariant(), out var name))
         {
             return null;
         }
 
-        var data = Compute(dataset, new CrimeFilter(null, name, null), false);
-        var all = RankAreas(dataset, null, years: data.Years, byNeighborhood: true, take: null);
-        return Summarize(data, all, name);
+        var data = Compute(dataset, new CrimeFilter(null, name, null, city), false);
+        var all = RankAreas(dataset, null, years: data.Years, byNeighborhood: true, take: null, city: city);
+        return Summarize(data, all, name, city);
     }
 
-    public async Task<AreaCrimeSummary?> GetWardSummaryAsync(int ward, CancellationToken cancellationToken = default)
+    public async Task<AreaCrimeSummary?> GetWardSummaryAsync(int ward, City city = City.Minneapolis, CancellationToken cancellationToken = default)
     {
-        var dataset = await dataCache.GetAsync(cancellationToken);
+        var dataset = await dataCache.GetAsync(city, cancellationToken);
         if (!dataset.Wards.Contains(ward))
         {
             return null;
         }
 
-        var data = Compute(dataset, new CrimeFilter(null, null, ward), false);
-        var all = RankAreas(dataset, null, years: data.Years, byNeighborhood: false, take: null);
-        return Summarize(data, all, $"Ward {ward}");
+        var data = Compute(dataset, new CrimeFilter(null, null, ward, city), false);
+        var all = RankAreas(dataset, null, years: data.Years, byNeighborhood: false, take: null, city: city);
+        return Summarize(data, all, $"Ward {ward}", city);
     }
 
     public async Task<CompareData> GetCompareAsync(IReadOnlyList<string> areaKeys, string? group, CancellationToken cancellationToken = default)
@@ -102,7 +102,7 @@ public class CrimeStatsService(IncidentDataCache dataCache, IPopulationService p
         return new CompareData(years, through, groupInfo?.Label ?? "All crimes", series);
     }
 
-    private AreaCrimeSummary Summarize(CrimeData data, List<AreaTrend> all, string name)
+    private AreaCrimeSummary Summarize(CrimeData data, List<AreaTrend> all, string name, City city)
     {
         var byCount = all.OrderByDescending(a => a.Counts[^1]).ToList();
         var rated = all.Where(a => a.RatePerThousand is not null).OrderByDescending(a => a.RatePerThousand).ToList();
@@ -113,7 +113,7 @@ public class CrimeStatsService(IncidentDataCache dataCache, IPopulationService p
             byCount.Count,
             rateIndex < 0 ? null : rateIndex + 1,
             rated.Count,
-            Rate(data.SamePeriod[^1], population.CityTotal, minimum: 0));
+            city == City.Minneapolis ? Rate(data.SamePeriod[^1], population.CityTotal, minimum: 0) : null);
     }
 
     private double? Rate(int count, int residents, int minimum) =>
@@ -252,7 +252,7 @@ public class CrimeStatsService(IncidentDataCache dataCache, IPopulationService p
 
     /// <summary>
     /// Same-period counts per area (ignoring any area filter), ranked by count or by rate. St. Paul areas get no
-    /// residents (so no rate) and no URL: their pages don't exist yet.
+    /// residents, so no rate: the population file is Minneapolis's.
     /// </summary>
     private List<AreaTrend> RankAreas(
         IncidentDataset dataset, string? groupKey, int[] years, bool byNeighborhood, int? take, bool sortByRate = false,
@@ -306,8 +306,9 @@ public class CrimeStatsService(IncidentDataCache dataCache, IPopulationService p
             var perYear = kv.Value;
             var prior = currentIndex > 0 ? perYear[currentIndex - 1] : 0;
             double? change = prior == 0 ? null : Math.Round((perYear[currentIndex] - prior) / (double)prior * 100, 1);
-            var url = !isMinneapolis ? null
-                : byNeighborhood ? $"/neighborhoods/{AreaSlug.For(kv.Key)}" : $"/wards/{kv.Key.Split(' ')[1]}";
+            var url = byNeighborhood
+                ? TrendsService.NeighborhoodUrl(city, kv.Key)
+                : TrendsService.WardUrl(city, int.Parse(kv.Key.Split(' ')[1]));
             return new AreaTrend(kv.Key, perYear, change, url,
                 residents is { } r ? Rate(perYear[currentIndex], r, minimum) : null, residents);
         });

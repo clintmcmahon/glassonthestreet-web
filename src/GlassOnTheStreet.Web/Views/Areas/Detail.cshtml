@@ -1,4 +1,5 @@
 @using System.Globalization
+@using GlassOnTheStreet.Web.Infrastructure
 @using GlassOnTheStreet.Web.Services
 @inject IConfiguration Configuration
 @inject GlassOnTheStreet.Web.Services.IWardService WardService
@@ -12,7 +13,15 @@
     var year = t.CurrentYear;
     var isWard = Model.Kind == "ward";
     var through = t.Through.ToString("MMM d", CultureInfo.InvariantCulture);
-    var placeName = isWard ? $"{Model.Name}, Minneapolis" : $"{Model.Name} neighborhood, Minneapolis";
+
+    // Minneapolis neighborhoods and wards, or St. Paul's district councils and wards. The Minneapolis copy is
+    // unchanged from before St. Paul.
+    var city = ViewData["City"] as CityInfo ?? CityInfo.Minneapolis;
+    var isStPaul = city.City == GlassOnTheStreet.Web.Models.City.StPaul;
+    var areaKind = isStPaul ? "district" : "neighborhood";
+    var noun = isStPaul ? "incidents" : "reports";
+    var placeName = isWard ? $"{Model.Name}, {city.Name}" : $"{Model.Name} {areaKind}, {city.Name}";
+    var theArea = isWard ? Model.Name : $"the {Model.Name} {areaKind}";
 
     string Change(int now, int then) =>
         then == 0 ? "" : $"{(now >= then ? "up" : "down")} {Math.Abs(Math.Round((now - then) / (double)then * 100)).ToString("0", CultureInfo.InvariantCulture)}%";
@@ -31,10 +40,11 @@
     };
     var categoryTotal = Model.Categories.Sum(c => c.Counts[^1]);
 
-    ViewData["Title"] = $"Car Break-Ins in {Model.Name}, Minneapolis | Glass on the Street";
-    ViewData["OgImage"] = isWard ? $"/og/ward/{Model.Ward}.png" : $"/og/neighborhood/{Model.Slug}.png";
+    ViewData["Title"] = $"Car Break-Ins in {Model.Name}, {city.Name} | Glass on the Street";
+    // Per-area share images are drawn from Minneapolis data only, so St. Paul pages use the general one.
+    ViewData["OgImage"] = isStPaul ? "/og/trends.png" : isWard ? $"/og/ward/{Model.Ward}.png" : $"/og/neighborhood/{Model.Slug}.png";
     ViewData["Description"] =
-        $"{Model.Name} has had {cur.ToString("N0", CultureInfo.InvariantCulture)} MPD-reported car break-ins, auto thefts and vandalism cases so far in {year}" +
+        $"{Model.Name} has had {cur.ToString("N0", CultureInfo.InvariantCulture)} {(isStPaul ? "St. Paul police-reported" : "MPD-reported")} car break-ins, auto thefts and vandalism cases so far in {year}" +
         (changePrior.Length > 0 ? $", {changePrior} from {year - 1}" : "") + ". Year-by-year data back to 2019.";
 
     // Too little data to be a useful page: keep it reachable but out of search.
@@ -43,19 +53,24 @@
         ViewData["NoIndex"] = true;
     }
 
-    var parentPath = "/neighborhoods";
+    var parentPath = city.PathPrefix + "/neighborhoods";
+    var parentLabel = isStPaul ? "Districts and wards" : "Neighborhoods and wards";
+    var areaQuery = isWard ? $"ward={Model.Ward}" : $"neighborhood={Uri.EscapeDataString(Model.Name)}";
     var datasetJson = StructuredData.Dataset(baseUrl, Model.Url,
-        $"Car break-in and auto theft reports in {placeName}",
-        $"MPD-reported theft from motor vehicle, motor vehicle theft, vehicle parts theft and property damage reports in {placeName}, by month and year, 2019 to {t.Through.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture)}.",
-        placeName, t.Through, "/api/trends" + (isWard ? $"?ward={Model.Ward}" : $"?neighborhood={Uri.EscapeDataString(Model.Name)}"));
+        $"Car break-in and auto theft {noun} in {placeName}",
+        isStPaul
+            ? $"St. Paul police-reported theft from auto, auto theft, auto parts theft and criminal damage incidents in {placeName}, by month and year, 2019 to {t.Through.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture)}."
+            : $"MPD-reported theft from motor vehicle, motor vehicle theft, vehicle parts theft and property damage reports in {placeName}, by month and year, 2019 to {t.Through.ToString("MMMM d, yyyy", CultureInfo.InvariantCulture)}.",
+        placeName, t.Through, "/api/trends?" + (isStPaul ? "city=st-paul&" : "") + areaQuery);
     var breadcrumbJson = StructuredData.Breadcrumbs(baseUrl,
-        ("Home", "/"), (isWard ? "Neighborhoods and wards" : "Neighborhoods", parentPath), (Model.Name, Model.Url));
-    var barsLabel = $"Reports in {Model.Name}, Jan 1 to {through}, {years[0]} to {year}";
+        ("Home", "/"), (isWard ? parentLabel : isStPaul ? "Districts" : "Neighborhoods", parentPath), (Model.Name, Model.Url));
+    var barsLabel = $"{(isStPaul ? "Incidents" : "Reports")} in {Model.Name}, Jan 1 to {through}, {years[0]} to {year}";
     var crime = ViewData["Crime"] as AreaCrimeSummary;
-    var crimeExploreUrl = isWard ? $"/crime?ward={Model.Ward}" : $"/crime?neighborhood={Uri.EscapeDataString(Model.Name)}";
+    var crimeExploreUrl = $"{city.PathPrefix}/crime?{areaQuery}";
     var compareKey = isWard ? $"ward-{Model.Ward}" : Model.Slug;
-    var embedSrc = isWard ? $"/embed/year-bars?scope=car&ward={Model.Ward}" : $"/embed/year-bars?scope=car&neighborhood={Uri.EscapeDataString(Model.Name)}";
-    var exploreUrl = isWard ? $"/trends?ward={Model.Ward}" : $"/trends?neighborhood={Uri.EscapeDataString(Model.Name)}";
+    // The embed and compare tools read Minneapolis data only, so St. Paul pages don't offer them.
+    var embedSrc = isStPaul ? null : $"/embed/year-bars?scope=car&{areaQuery}";
+    var exploreUrl = $"{city.PathPrefix}/trends?{areaQuery}";
 }
 
 @section StructuredData {
@@ -66,39 +81,42 @@
 <div class="page">
     <nav class="area-crumbs" aria-label="Breadcrumb">
         <a asp-controller="Home" asp-action="Index">Home</a> /
-        <a href="@parentPath">Neighborhoods and wards</a> /
+        <a href="@parentPath">@parentLabel</a> /
         <span>@Model.Name</span>
     </nav>
 
-    <p class="kicker">@(isWard ? "Ward" : "Neighborhood") &middot; Minneapolis</p>
-    <h1 class="display" style="font-size: 2.2rem; max-width: 760px;">Car break-ins in @Model.Name, Minneapolis</h1>
+    <p class="kicker">@(isWard ? "Ward" : isStPaul ? "District" : "Neighborhood") &middot; @city.Name</p>
+    <h1 class="display" style="font-size: 2.2rem; max-width: 760px;">Car break-ins in @Model.Name, @city.Name</h1>
 
     <p class="trends-headline">
-        From Jan 1 through @through, @year, the Minneapolis Police Department recorded
-        <strong>@cur.ToString("N0", CultureInfo.InvariantCulture)</strong> car break-in, auto theft, vehicle parts theft and
-        property damage reports in @(isWard ? Model.Name : "the " + Model.Name + " neighborhood")@(changePrior.Length > 0 ? $": {changePrior} from {prior.ToString("N0", CultureInfo.InvariantCulture)} in the same period of {year - 1}" : "").
-        That ranks @Model.Name <strong>#@Model.Rank of @Model.RankedOf</strong> @(isWard ? "wards" : "Minneapolis neighborhoods") by reports this year.
+        From Jan 1 through @through, @year, the @(isStPaul ? "St. Paul" : "Minneapolis") Police Department recorded
+        <strong>@cur.ToString("N0", CultureInfo.InvariantCulture)</strong> @(isStPaul
+            ? "theft from auto, auto theft, auto parts theft and criminal damage incidents"
+            : "car break-in, auto theft, vehicle parts theft and property damage reports") in @theArea@(changePrior.Length > 0 ? $": {changePrior} from {prior.ToString("N0", CultureInfo.InvariantCulture)} in the same period of {year - 1}" : "").
+        That ranks @Model.Name <strong>#@Model.Rank of @Model.RankedOf</strong> @(isWard ? (isStPaul ? "St. Paul wards" : "wards") : isStPaul ? "St. Paul districts" : "Minneapolis neighborhoods") by @noun this year.
         @if (categoryTotal > 0)
         {
             <text>The most common category was @topCategory.Label.ToLowerInvariant() (@topCategory.Counts[^1].ToString("N0", CultureInfo.InvariantCulture), @Math.Round(topCategory.Counts[^1] * 100.0 / categoryTotal).ToString("0", CultureInfo.InvariantCulture)% of the total).</text>
         }
         @if (bucketTotal > 0 && topBucket.Count > 0)
         {
-            <text> Reports with a recorded time most often happened @When(topBucket.Label).</text>
+            @* Every St. Paul incident has a time; many MPD reports don't. *@
+            <text> @(isStPaul ? "Most happened" : "Reports with a recorded time most often happened") @When(topBucket.Label).</text>
         }
     </p>
 
     <div class="area-links">
         <a class="btn-outline" href="@exploreUrl">Explore interactively</a>
-        <a class="btn-outline" asp-controller="Map" asp-action="Index">See the map</a>
+        <a class="btn-outline" href="@city.MapPath">See the map</a>
         <a class="btn-outline" asp-controller="Report" asp-action="Index">Report a break-in</a>
         @if (!isWard && Model.Ward is { } ward)
         {
-            <a class="btn-outline" href="/wards/@ward">Ward @ward</a>
+            <a class="btn-outline" href="@TrendsService.WardUrl(city.City, ward)">Ward @ward</a>
         }
     </div>
 
-    @if (isWard && Model.Ward is { } councilWard && WardService.Find(councilWard) is { } council)
+    @* Council members are Minneapolis's (Data/wards-2022.json); St. Paul's aren't on the site yet. *@
+    @if (!isStPaul && isWard && Model.Ward is { } councilWard && WardService.Find(councilWard) is { } council)
     {
         <aside class="council-card" aria-label="Council member for @Model.Name">
             <div class="council-card-title">@council.Title @council.Name</div>
@@ -121,11 +139,11 @@
         <section class="trends-card" aria-labelledby="area-crime-title">
             <h2 id="area-crime-title" class="trends-card-title">All reported crime in @Model.Name</h2>
             <p class="trends-headline" style="margin-top: 0.5rem;">
-                From Jan 1 through @through, @year, MPD recorded <strong>@crimeNow.ToString("N0", CultureInfo.InvariantCulture)</strong> offenses of every kind
-                in @(isWard ? Model.Name : "the " + Model.Name + " neighborhood")@(crimeChange.Length > 0 ? $", {crimeChange} from {year - 1}" : "").
+                From Jan 1 through @through, @year, @(isStPaul ? "St. Paul police" : "MPD") recorded <strong>@crimeNow.ToString("N0", CultureInfo.InvariantCulture)</strong> @city.Unit of every kind
+                in @theArea@(crimeChange.Length > 0 ? $", {crimeChange} from {year - 1}" : "").
                 @if (cd.RatePerThousand is { } rate && cd.Population > 0)
                 {
-                    <text>That is <strong>@rate.ToString("N1", CultureInfo.InvariantCulture) offenses per 1,000 residents</strong> (@cd.Population.ToString("N0", CultureInfo.InvariantCulture) residents in the 2020 Census)@(crime.CityRatePerThousand is { } city ? $", against {city.ToString("N1", CultureInfo.InvariantCulture)} citywide" : "").</text>
+                    <text>That is <strong>@rate.ToString("N1", CultureInfo.InvariantCulture) offenses per 1,000 residents</strong> (@cd.Population.ToString("N0", CultureInfo.InvariantCulture) residents in the 2020 Census)@(crime.CityRatePerThousand is { } cityRate ? $", against {cityRate.ToString("N1", CultureInfo.InvariantCulture)} citywide" : "").</text>
                 }
                 @if (crime.RateRank is { } rr && crime.RateRankedOf is { } rn)
                 {
@@ -133,7 +151,7 @@
                 }
                 else
                 {
-                    <text> It ranks #@crime.Rank of @crime.RankedOf by number of offenses.</text>
+                    <text> It ranks #@crime.Rank of @crime.RankedOf by number of @city.Unit.</text>
                 }
             </p>
             <table class="area-table groups-table">
@@ -153,21 +171,32 @@
                     }
                 </tbody>
             </table>
-            <p class="field-hint">
-                Rates count residents only, so places with many workers or visitors (Downtown, Uptown, industrial areas) look high.
-                Reported crimes only; shots-fired calls and subset rows are left out.
-                <a href="@crimeExploreUrl">Explore every offense type for @Model.Name</a> or
-                <a href="/compare?areas=@compareKey">compare it with other places</a>.
-            </p>
+            @if (isStPaul)
+            {
+                <p class="field-hint">
+                    Reported crimes only, one incident per case under its most serious offense. There are no per-resident rates: the site
+                    has no St. Paul population figures yet.
+                    <a href="@crimeExploreUrl">Explore every offense type for @Model.Name</a>.
+                </p>
+            }
+            else
+            {
+                <p class="field-hint">
+                    Rates count residents only, so places with many workers or visitors (Downtown, Uptown, industrial areas) look high.
+                    Reported crimes only; shots-fired calls and subset rows are left out.
+                    <a href="@crimeExploreUrl">Explore every offense type for @Model.Name</a> or
+                    <a href="/compare?areas=@compareKey">compare it with other places</a>.
+                </p>
+            }
         </section>
     }
 
-    <section class="trends-card" aria-labelledby="area-period-title" data-embed="year-bars" data-embed-src="@embedSrc">
-        <h2 id="area-period-title" class="trends-card-title">@Model.Name reports by year, Jan 1 to @through</h2>
+    <section class="trends-card" aria-labelledby="area-period-title" data-embed="@(isStPaul ? null : "year-bars")" data-embed-src="@embedSrc">
+        <h2 id="area-period-title" class="trends-card-title">@Model.Name @noun by year, Jan 1 to @through</h2>
         <p class="trends-card-sub">The same calendar window every year, so @year is compared like for like.</p>
         <partial name="_YearBars" model="@((years, t.SamePeriod, barsLabel))" />
         <table class="area-table">
-            <thead><tr><th>Year</th><th>Reports</th><th>Change from prior year</th></tr></thead>
+            <thead><tr><th>Year</th><th>@(isStPaul ? "Incidents" : "Reports")</th><th>Change from prior year</th></tr></thead>
             <tbody>
                 @for (var i = 0; i < years.Length; i++)
                 {
@@ -182,8 +211,16 @@
     </section>
 
     <section class="trends-card" aria-labelledby="area-cat-title">
-        <h2 id="area-cat-title" class="trends-card-title">By MPD category</h2>
-        <p class="trends-card-sub">Reports from Jan 1 to @through. "Property damage / vandalism" is MPD's own category and isn't vehicle-specific.</p>
+        @if (isStPaul)
+        {
+            <h2 id="area-cat-title" class="trends-card-title">By category</h2>
+            <p class="trends-card-sub">Incidents from Jan 1 to @through, grouped from St. Paul's offense codes. "Property damage / vandalism" is St. Paul's criminal damage and isn't vehicle-specific.</p>
+        }
+        else
+        {
+            <h2 id="area-cat-title" class="trends-card-title">By MPD category</h2>
+            <p class="trends-card-sub">Reports from Jan 1 to @through. "Property damage / vandalism" is MPD's own category and isn't vehicle-specific.</p>
+        }
         <table class="area-table">
             <thead>
                 <tr>
@@ -206,7 +243,7 @@
 
     <section class="trends-card" aria-labelledby="area-time-title">
         <h2 id="area-time-title" class="trends-card-title">Time of day, @year</h2>
-        <p class="trends-card-sub">When reports in @Model.Name happened, Jan 1 to @through. Many reports have no recorded time.</p>
+        <p class="trends-card-sub">When @noun in @Model.Name happened, Jan 1 to @through.@(isStPaul ? "" : " Many reports have no recorded time.")</p>
         <ul class="area-bars">
             @{ var timeMax = Math.Max(1, Model.TimeOfDay.Max(b => b.Count)); }
             @foreach (var bucket in Model.TimeOfDay.Where(b => b.Label != "Not recorded" || b.Count > 0))
@@ -221,7 +258,7 @@
     </section>
 
     <section class="trends-card" aria-labelledby="area-month-title">
-        <h2 id="area-month-title" class="trends-card-title">Reports by month</h2>
+        <h2 id="area-month-title" class="trends-card-title">@(isStPaul ? "Incidents" : "Reports") by month</h2>
         <details class="trends-table" open>
             <summary>Monthly counts, @years[0] to @year</summary>
             <table class="area-table">
@@ -253,25 +290,38 @@
     @if (Model.Related.Count > 0)
     {
         <section class="trends-card" aria-labelledby="area-related-title">
-            <h2 id="area-related-title" class="trends-card-title">@(isWard ? "Neighborhoods in " + Model.Name : "Nearby in Ward " + Model.Ward)</h2>
+            <h2 id="area-related-title" class="trends-card-title">@(isWard ? (isStPaul ? "Districts in " : "Neighborhoods in ") + Model.Name : "Nearby in Ward " + Model.Ward)</h2>
             <ul class="area-related">
                 @foreach (var related in Model.Related)
                 {
-                    <li><a href="@related.Url">@related.Name</a> <span>@related.Count.ToString("N0", CultureInfo.InvariantCulture) reports in @year</span></li>
+                    <li><a href="@related.Url">@related.Name</a> <span>@related.Count.ToString("N0", CultureInfo.InvariantCulture) @noun in @year</span></li>
                 }
             </ul>
-            <p><a href="@parentPath">All Minneapolis neighborhoods and wards</a></p>
+            <p><a href="@parentPath">All @city.Name @parentLabel.ToLowerInvariant()</a></p>
         </section>
     }
 
-    <partial name="_Cite" model="@(($"Car break-ins and crime in {Model.Name}, Minneapolis", Model.Url, t.Through))" />
+    <partial name="_Cite" model="@(($"Car break-ins and crime in {Model.Name}, {city.Name}", Model.Url, t.Through))" />
 
+    @if (isStPaul)
+    {
+        <p class="field-hint" style="margin-top: 1.5rem;">
+            Source: this site's import of St. Paul Police Department open data, counted by incident date through the newest date in the
+            city's records (the newest days can be incomplete while the city posts them). St. Paul lists one row per case, under its
+            most serious offense, so these counts aren't directly comparable with Minneapolis's. Counts are raw totals, not adjusted for
+            population.@(isWard ? " Wards come from the city's address points, so a few incidents with no matching address have none." : "")
+            See <a asp-controller="Methodology" asp-action="Index" asp-fragment="st-paul">the methodology</a>. This is not an official crime statistic.
+        </p>
+    }
+    else
+    {
     <p class="field-hint" style="margin-top: 1.5rem;">
         Source: this site's import of Minneapolis Police Department open data, counted by report date through the
         newest date in MPD's records (the newest days can be incomplete while MPD posts them). Counts are raw totals, not adjusted for population. 2019 is the first year of
         MPD's current records feed and its early months run well below later years.
         This is not an official crime statistic.
     </p>
+    }
 </div>
 
 @section Scripts {

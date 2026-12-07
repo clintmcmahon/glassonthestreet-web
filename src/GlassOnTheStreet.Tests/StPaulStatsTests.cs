@@ -107,12 +107,11 @@ public class StPaulStatsSiteTests : IAsyncLifetime
 
         var districts = json.GetProperty("neighborhoods").EnumerateArray().ToList();
         Assert.Equal(["West Seventh", "Payne/Phalen"], districts.Select(d => d.GetProperty("name").GetString()));
-        Assert.All(districts, d =>
-        {
-            Assert.Equal(JsonValueKind.Null, d.GetProperty("url").ValueKind);
-            Assert.Equal(JsonValueKind.Null, d.GetProperty("ratePerThousand").ValueKind);
-        });
-        Assert.Equal(["Ward 2", "Ward 6"], json.GetProperty("wards").EnumerateArray().Select(w => w.GetProperty("name").GetString()));
+        Assert.Equal(["/st-paul/neighborhoods/west-seventh", "/st-paul/neighborhoods/payne-phalen"], districts.Select(d => d.GetProperty("url").GetString()));
+        Assert.All(districts, d => Assert.Equal(JsonValueKind.Null, d.GetProperty("ratePerThousand").ValueKind));
+        var wards = json.GetProperty("wards").EnumerateArray().ToList();
+        Assert.Equal(["Ward 2", "Ward 6"], wards.Select(w => w.GetProperty("name").GetString()));
+        Assert.Equal(["/st-paul/wards/2", "/st-paul/wards/6"], wards.Select(w => w.GetProperty("url").GetString()));
         Assert.Equal(["Payne/Phalen", "West Seventh"], json.GetProperty("options").GetProperty("neighborhoods").EnumerateArray().Select(n => n.GetString()));
     }
 
@@ -151,7 +150,7 @@ public class StPaulStatsSiteTests : IAsyncLifetime
         Assert.Equal(2, stPaul.GetProperty("samePeriod").EnumerateArray().Last().GetInt32()); // the narcotics case isn't car-related
         var district = stPaul.GetProperty("neighborhoods").EnumerateArray().Single();
         Assert.Equal("West Seventh", district.GetProperty("name").GetString());
-        Assert.Equal(JsonValueKind.Null, district.GetProperty("url").ValueKind);
+        Assert.Equal("/st-paul/neighborhoods/west-seventh", district.GetProperty("url").GetString());
 
         var minneapolis = await GetJsonAsync("/api/trends");
         Assert.Equal(1, minneapolis.GetProperty("samePeriod").EnumerateArray().Last().GetInt32());
@@ -200,7 +199,7 @@ public class StPaulStatsSiteTests : IAsyncLifetime
 
         Assert.Contains("St. Paul car break-in and auto theft trends", html);
         Assert.Contains("<strong>2</strong> incidents in these categories", html);
-        Assert.Contains("<td>West Seventh</td>", html);
+        Assert.Contains("<a href=\"/st-paul/neighborhoods/west-seventh\">West Seventh</a>", html);
         Assert.Contains("Saint Paul Police Department, via City of Saint Paul open data", html);
         Assert.DoesNotContain("id=\"chart-map\"", html);
 
@@ -219,5 +218,103 @@ public class StPaulStatsSiteTests : IAsyncLifetime
         var methodology = await GetHtmlAsync("/methodology");
         Assert.Contains("id=\"st-paul\"", methodology);
         Assert.Contains("theft-from-auto codes (640s)", methodology);
+    }
+}
+
+public class StPaulAreaPageTests : IAsyncLifetime
+{
+    private readonly SiteFactory factory = new();
+
+    private static readonly DateOnly Recent = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-5);
+
+    public async Task InitializeAsync()
+    {
+        using var scope = factory.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<GlassOnTheStreetContext>();
+        db.MpdIncidents.AddRange(
+            new MpdIncident { ExternalKey = "26-1|23F|Theft From Motor Vehicle", CaseNumber = "26-1", OccurredDate = Recent, GroupKey = "theft-from-vehicle", Offense = "Theft From Motor Vehicle", IsCrime = true, Neighborhood = "Whittier", Ward = 10 },
+            // Minneapolis's Ward 2, to prove /st-paul/wards/2 never counts it.
+            new MpdIncident { ExternalKey = "26-3|23F|Theft From Motor Vehicle", CaseNumber = "26-3", OccurredDate = Recent, GroupKey = "theft-from-vehicle", Offense = "Theft From Motor Vehicle", IsCrime = true, Neighborhood = "Prospect Park", Ward = 2 },
+            new MpdIncident { City = City.StPaul, ExternalKey = "STP|26100000|641", CaseNumber = "26100000", OccurredDate = Recent, GroupKey = "theft-from-vehicle", Offense = "THEFT-FROM AUTO,UNDER $500", IsCrime = true, Neighborhood = "Thomas/Dale(Frogtown)", Ward = 1 },
+            new MpdIncident { City = City.StPaul, ExternalKey = "STP|26100001|710", CaseNumber = "26100001", OccurredDate = Recent, GroupKey = "vehicle-theft", Offense = "AUTO THEFT-AUTOMOBILE", IsCrime = true, Neighborhood = "Thomas/Dale(Frogtown)", Ward = 1 },
+            new MpdIncident { City = City.StPaul, ExternalKey = "STP|26100002|1810", CaseNumber = "26100002", OccurredDate = Recent, GroupKey = "drugs", Offense = "NARCOTICS", IsCrime = true, Neighborhood = "Thomas/Dale(Frogtown)", Ward = 1 },
+            new MpdIncident { City = City.StPaul, ExternalKey = "STP|26100003|641", CaseNumber = "26100003", OccurredDate = Recent, GroupKey = "theft-from-vehicle", Offense = "THEFT-FROM AUTO", IsCrime = true, Neighborhood = "West Seventh", Ward = 2 });
+        await db.SaveChangesAsync();
+    }
+
+    public async Task DisposeAsync() => await factory.DisposeAsync();
+
+    private async Task<(HttpStatusCode Status, string Html)> GetAsync(string url)
+    {
+        var response = await factory.CreateClient(new() { AllowAutoRedirect = false }).GetAsync(url);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task DistrictPage_ShowsTheDistrictsOwnNumbers()
+    {
+        var (status, html) = await GetAsync("/st-paul/neighborhoods/thomas-dale-frogtown");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("<title>Car Break-Ins in Thomas/Dale(Frogtown), St. Paul | Glass on the Street</title>", html);
+        Assert.Contains("District &middot; St. Paul", html);
+        Assert.Contains("<strong>2</strong> theft from auto, auto theft, auto parts theft and criminal damage incidents in the Thomas/Dale(Frogtown) district", html);
+        Assert.Contains("#1 of 2</strong> St. Paul districts", html);
+        Assert.Contains("St. Paul police recorded <strong>3</strong> incidents of every kind", html);
+        Assert.Contains("href=\"/st-paul/wards/1\"", html);
+        Assert.Contains("href=\"/st-paul/crime?neighborhood=Thomas%2FDale%28Frogtown%29\"", html);
+        Assert.Contains("href=\"/st-paul/map\"", html);
+        Assert.Contains("Saint Paul Police Department, via City of Saint Paul open data", html);
+        Assert.DoesNotContain("/compare?", html);
+        Assert.DoesNotContain("/embed/year-bars", html);
+        Assert.DoesNotContain("Per 1,000 residents", html);
+        Assert.DoesNotContain("/og/neighborhood/", html);
+    }
+
+    [Fact]
+    public async Task WardPage_CountsStPaulsWardOnly_WithoutAMinneapolisCouncilMember()
+    {
+        var (status, html) = await GetAsync("/st-paul/wards/2");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("Car break-ins in Ward 2, St. Paul", html);
+        Assert.Contains("<strong>1</strong> theft from auto", html);
+        Assert.Contains("Districts in Ward 2", html);
+        Assert.Contains("href=\"/st-paul/neighborhoods/west-seventh\"", html);
+        Assert.DoesNotContain("council-card", html);
+        Assert.DoesNotContain("Minneapolis City Council", html);
+
+        var (minneapolisStatus, minneapolis) = await GetAsync("/wards/2");
+        Assert.Equal(HttpStatusCode.OK, minneapolisStatus);
+        Assert.Contains("Car break-ins in Ward 2, Minneapolis", minneapolis);
+        Assert.Contains("Neighborhoods in Ward 2", minneapolis);
+    }
+
+    [Fact]
+    public async Task UnknownDistrictsAndWards_AreNotFound_AndSlugsAreCanonical()
+    {
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync("/st-paul/neighborhoods/whittier")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync("/st-paul/wards/9")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await GetAsync("/neighborhoods/west-seventh")).Status);
+
+        var response = await factory.CreateClient(new() { AllowAutoRedirect = false }).GetAsync("/st-paul/neighborhoods/West-Seventh");
+        Assert.Equal(HttpStatusCode.MovedPermanently, response.StatusCode);
+        Assert.Equal("/st-paul/neighborhoods/west-seventh", response.Headers.Location?.ToString());
+    }
+
+    [Fact]
+    public async Task IndexPage_ListsDistrictsAndWards_AndTheSitemapIncludesThem()
+    {
+        var (status, html) = await GetAsync("/st-paul/neighborhoods");
+
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Contains("Car break-ins by St. Paul district and ward", html);
+        Assert.Contains("<a href=\"/st-paul/neighborhoods/thomas-dale-frogtown\">Thomas/Dale(Frogtown)</a>", html);
+        Assert.Contains("<a href=\"/st-paul/wards/1\">Ward 1</a>", html);
+        Assert.Contains("href=\"/st-paul/neighborhoods\" aria-current=\"page\"", html);
+        Assert.DoesNotContain("Whittier", html);
+
+        var (_, sitemap) = await GetAsync("/sitemap.xml");
+        Assert.Contains("/st-paul/neighborhoods</loc>", sitemap);
     }
 }

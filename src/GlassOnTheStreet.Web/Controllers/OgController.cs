@@ -37,14 +37,14 @@ public class OgController(
     [HttpGet("og/neighborhood/{slug}.png")]
     public Task<IActionResult> Neighborhood(string slug, CancellationToken ct) => Serve("og-n-" + slug, async () =>
     {
-        var s = await crimeStats.GetNeighborhoodSummaryAsync(slug, ct);
+        var s = await crimeStats.GetNeighborhoodSummaryAsync(slug, cancellationToken: ct);
         return s is null ? null : AreaCard(s, "neighborhood");
     });
 
     [HttpGet("og/ward/{ward:int}.png")]
     public Task<IActionResult> Ward(int ward, CancellationToken ct) => Serve("og-w-" + ward, async () =>
     {
-        var s = await crimeStats.GetWardSummaryAsync(ward, ct);
+        var s = await crimeStats.GetWardSummaryAsync(ward, cancellationToken: ct);
         return s is null ? null : AreaCard(s, "ward");
     });
 

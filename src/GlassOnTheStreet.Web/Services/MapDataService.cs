@@ -104,7 +104,6 @@ public class MapDataService(IncidentDataCache dataCache)
     }
 
     // Neighborhood and ward pages exist for Minneapolis only so far; St. Paul's rows are listed without a link.
-    private static string? AreaUrl(City city, string path) => city == City.Minneapolis ? path : null;
 
     public async Task<MapBlocksResult> GetBlocksAsync(MapFilter filter, CancellationToken cancellationToken = default)
     {
@@ -219,14 +218,14 @@ public class MapDataService(IncidentDataCache dataCache)
         return new MapSummary(
             filter.From, filter.To, dataset.Through, label, total, hasPrior ? prior : 0, change,
             hoods.OrderByDescending(h => h.Value).ThenBy(h => h.Key, StringComparer.OrdinalIgnoreCase).Take(TopAreas)
-                .Select(h => new MapCount(h.Key, h.Value, AreaUrl(filter.City, $"/neighborhoods/{AreaSlug.For(h.Key)}"))).ToList(),
+                .Select(h => new MapCount(h.Key, h.Value, TrendsService.NeighborhoodUrl(filter.City, h.Key))).ToList(),
             wards.OrderByDescending(w => w.Value).ThenBy(w => w.Key).Take(TopAreas)
-                .Select(w => new MapCount($"Ward {w.Key}", w.Value, AreaUrl(filter.City, $"/wards/{w.Key}"))).ToList(),
+                .Select(w => new MapCount($"Ward {w.Key}", w.Value, TrendsService.WardUrl(filter.City, w.Key))).ToList(),
             new[] { "Overnight", "Morning", "Afternoon", "Evening" }.Select((name, i) => new MapCount(name, buckets[i], null)).ToList(),
             Enumerable.Range(0, types.Length).Where(i => types[i] > 0).OrderByDescending(i => types[i]).Take(8)
                 .Select(i => new MapCount(CrimeGroups.All[i].Label, types[i], null)).ToList(),
             // Every ward, not just the top few: the map's ward overlay shows each ward's count for the current filter.
-            wards.OrderBy(w => w.Key).Select(w => new MapCount($"Ward {w.Key}", w.Value, AreaUrl(filter.City, $"/wards/{w.Key}"))).ToList(),
+            wards.OrderBy(w => w.Key).Select(w => new MapCount($"Ward {w.Key}", w.Value, TrendsService.WardUrl(filter.City, w.Key))).ToList(),
             hasLastYear ? lastYear : 0, changeVsLastYear);
     }
 
