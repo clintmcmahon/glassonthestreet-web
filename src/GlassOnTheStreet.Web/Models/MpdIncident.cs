@@ -3,17 +3,25 @@ using System.ComponentModel.DataAnnotations;
 namespace GlassOnTheStreet.Web.Models;
 
 /// <summary>
-/// One row of Minneapolis Police Department's open crime feed, any offense.
+/// One row of a city police crime feed, any offense: Minneapolis Police
+/// Department's (the name predates St. Paul) or St. Paul Police Department's,
+/// told apart by <see cref="City"/>.
 /// Separate from <see cref="Report"/> (resident reports plus the four
 /// car-related MPD categories shown on the map) so the all-offense statistics
-/// can be 3x the size without touching the map. Coordinates are MPD's own
-/// anonymized block midpoints, stored as given.
+/// can be 3x the size without touching the map. Minneapolis coordinates are
+/// MPD's own anonymized block midpoints, stored as given; St. Paul publishes
+/// none, so its rows are placed at the block midpoint by StPaulBlockIndex.
 /// </summary>
 public class MpdIncident
 {
     public int Id { get; set; }
 
-    /// <summary>Case number, NIBRS code and offense: unique per row in the feed.</summary>
+    public City City { get; set; } = City.Minneapolis;
+
+    /// <summary>
+    /// Minneapolis: case number, NIBRS code and offense. St. Paul: "STP|", case number and code. Unique per row
+    /// in its feed, and across feeds thanks to the prefix.
+    /// </summary>
     [Required, MaxLength(160)]
     public required string ExternalKey { get; set; }
 
@@ -61,7 +69,7 @@ public class MpdIncident
 
     public decimal? Lng { get; set; }
 
-    /// <summary>MPD's block-range address, e.g. "0048XX 13TH AVE S".</summary>
+    /// <summary>The feed's block label: MPD's "0048XX 13TH AVE S", St. Paul's "4XX RANDOLPH AVE" or "SNELLING AVE N AND UNIVERSITY".</summary>
     [MaxLength(100)]
     public string? Address { get; set; }
 }

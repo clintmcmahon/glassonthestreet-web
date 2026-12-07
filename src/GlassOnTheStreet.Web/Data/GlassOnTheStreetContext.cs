@@ -42,6 +42,7 @@ public class GlassOnTheStreetContext(DbContextOptions<GlassOnTheStreetContext> o
             entity.Property(i => i.Lng).HasColumnType("decimal(9,6)");
             entity.HasIndex(i => i.ExternalKey).IsUnique();
             entity.HasIndex(i => i.OccurredDate);
+            entity.HasIndex(i => new { i.City, i.OccurredDate });
         });
 
         modelBuilder.Entity<AdminUser>(entity =>

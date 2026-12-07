@@ -26,6 +26,10 @@ public class MpdIncidentImportService(
 
     public bool IsRunning => ImportLock.CurrentCount == 0;
 
+    // The table also holds St. Paul's rows. Every read here is scoped to Minneapolis, or the reconcile would see
+    // St. Paul rows as withdrawn from MPD's feed and delete them.
+    private IQueryable<MpdIncident> Minneapolis => db.MpdIncidents.Where(i => i.City == City.Minneapolis);
+
     public async Task<OfficialImportResult> ImportRangeAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken = default)
     {
         await ImportLock.WaitAsync(cancellationToken);
@@ -47,7 +51,7 @@ public class MpdIncidentImportService(
         var where = $"Occurred_Date >= TIMESTAMP '{startUtc:yyyy-MM-dd HH:mm:ss}' AND Occurred_Date < TIMESTAMP '{endUtc:yyyy-MM-dd HH:mm:ss}'";
 
         // A one-day pad: the stored date is Central, the feed's cutoffs are UTC.
-        var existing = await db.MpdIncidents
+        var existing = await Minneapolis
             .Where(i => i.OccurredDate >= from.AddDays(-1) && i.OccurredDate <= to.AddDays(1))
             .Select(i => i.ExternalKey)
             .ToHashSetAsync(StringComparer.OrdinalIgnoreCase, cancellationToken);
@@ -98,7 +102,7 @@ public class MpdIncidentImportService(
                 // repeat whose "#n" suffix shifts because its earlier twin falls outside the range, can already be on
                 // file under another date, and inserting it again would hit the unique index and fail the whole sync.
                 var keys = batch.Select(i => i.ExternalKey).ToList();
-                var onFile = (await db.MpdIncidents.Where(i => keys.Contains(i.ExternalKey)).Select(i => i.ExternalKey).ToListAsync(cancellationToken))
+                var onFile = (await Minneapolis.Where(i => keys.Contains(i.ExternalKey)).Select(i => i.ExternalKey).ToListAsync(cancellationToken))
                     .ToHashSet(StringComparer.OrdinalIgnoreCase);
                 skippedDuplicate += batch.RemoveAll(i => onFile.Contains(i.ExternalKey));
             }
@@ -168,7 +172,7 @@ public class MpdIncidentImportService(
     /// activations); the city's own totals count each row. The first keeps the plain key, later ones get "#2", "#3",
     /// in the feed's order, so none is mistaken for a repeat of the first.
     /// </summary>
-    private static string UniqueKey(string baseKey, Dictionary<string, int> occurrences)
+    internal static string UniqueKey(string baseKey, Dictionary<string, int> occurrences)
     {
         var n = occurrences[baseKey] = occurrences.GetValueOrDefault(baseKey) + 1;
         if (n == 1)
@@ -270,7 +274,7 @@ public class MpdIncidentImportService(
 
     private async Task<Dictionary<string, (int Rows, int Offenses)>> StoredFingerprintAsync(DateOnly from, DateOnly to, CancellationToken cancellationToken)
     {
-        var range = db.MpdIncidents.AsNoTracking().Where(i => i.OccurredDate >= from && i.OccurredDate <= to);
+        var range = Minneapolis.AsNoTracking().Where(i => i.OccurredDate >= from && i.OccurredDate <= to);
         var fingerprint = new Dictionary<string, (int, int)>
         {
             ["t:"] = (await range.CountAsync(cancellationToken), await range.SumAsync(i => (int?)i.CrimeCount, cancellationToken) ?? 0)
@@ -329,7 +333,7 @@ public class MpdIncidentImportService(
         }
 
         // Rows near the range's edges, since the stored date is Central and the feed's cutoffs are UTC.
-        var stored = await db.MpdIncidents
+        var stored = await Minneapolis
             .Where(i => i.OccurredDate >= from.AddDays(-1) && i.OccurredDate <= to.AddDays(1))
             .ToDictionaryAsync(i => i.ExternalKey, cancellationToken);
 
@@ -337,7 +341,7 @@ public class MpdIncidentImportService(
         var unseen = source.Keys.Where(k => !stored.ContainsKey(k)).ToList();
         foreach (var chunk in unseen.Chunk(500))
         {
-            foreach (var row in await db.MpdIncidents.Where(i => chunk.Contains(i.ExternalKey)).ToListAsync(cancellationToken))
+            foreach (var row in await Minneapolis.Where(i => chunk.Contains(i.ExternalKey)).ToListAsync(cancellationToken))
             {
                 stored[row.ExternalKey] = row;
             }

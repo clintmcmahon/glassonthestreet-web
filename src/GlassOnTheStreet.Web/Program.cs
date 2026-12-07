@@ -85,6 +85,19 @@ builder.Services.AddHttpClient<IMpdIncidentImportService, MpdIncidentImportServi
     client.Timeout = TimeSpan.FromMinutes(3);
 });
 
+// St. Paul's feed has no coordinates; rows are placed from the city's address points (Data/stpaul-blocks.json).
+builder.Services.AddSingleton<IStPaulBlockIndex, StPaulBlockIndex>();
+
+builder.Services.AddHttpClient<IStPaulIncidentImportService, StPaulIncidentImportService>(client =>
+{
+    // City of Saint Paul open data -- "Crime Incident Report - Dataset", verified 2026-12-06. A table, not a map
+    // layer: no geometry. See StPaulIncidentMapper for field notes. The service drops requests with no User-Agent.
+    client.BaseAddress = new Uri(
+        "https://services1.arcgis.com/9meaaHE3uiba0zr8/arcgis/rest/services/Crime_Incident_Report_-_Dataset/FeatureServer/0/");
+    client.Timeout = TimeSpan.FromMinutes(3);
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("GlassOnTheStreet/1.0 (Twin Cities crime data)");
+});
+
 // Tests host the app against an in-memory database and must not call the city's feed.
 if (!builder.Configuration.GetValue<bool>("DisableBackgroundSync"))
 {

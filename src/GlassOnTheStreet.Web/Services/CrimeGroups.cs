@@ -55,6 +55,43 @@ public static class CrimeGroups
     public static CrimeGroup? Find(string? key) =>
         key is not null && ByKey.TryGetValue(key, out var group) ? group : null;
 
+    /// <summary>
+    /// St. Paul feed codes that describe police activity, not a reported offense: proactive police visits (9954),
+    /// community engagement events (9959), proactive foot patrols (9986) and death investigations (3100). In 2025
+    /// proactive visits alone were 21,000 rows, more than every theft. They are left out of the import entirely,
+    /// in the feed query, so the importer and the reconcile pass see the same rows.
+    /// </summary>
+    public const string StPaulOffenseFilter = "CODE < 9000 AND CODE <> 3100";
+
+    /// <summary>
+    /// Maps a St. Paul feed row to a group by its numeric offense code (the city's legacy UCR codes, not NIBRS).
+    /// The code, not the INCIDENT label, decides: in 2022 the city mislabeled dozens of robberies as
+    /// "Proactive Police Visit" and a homicide as "Criminal Damage", while their codes and INCIDENT_TYPE agreed.
+    /// St. Paul publishes one row per case (its lead offense), so a domestic aggravated assault here is the case's
+    /// offense and counts as aggravated assault, not as a repeat of one counted elsewhere the way MPD's subset rows do.
+    /// </summary>
+    public static CrimeGroup ClassifyStPaul(int code) => code switch
+    {
+        100 or 110 => ByKey["homicide"],
+        >= 200 and < 300 => ByKey["sex-offenses"],
+        >= 300 and < 400 => ByKey["robbery"],
+        >= 400 and < 500 => ByKey["agg-assault"],
+        >= 500 and < 600 => ByKey["burglary"],
+        >= 630 and <= 633 => ByKey["shoplifting"],
+        >= 640 and <= 643 => ByKey["theft-from-vehicle"],
+        >= 650 and <= 653 => ByKey["parts-theft"],
+        >= 600 and < 700 => ByKey["other-larceny"],
+        >= 700 and < 800 => ByKey["vehicle-theft"],
+        >= 800 and < 900 => ByKey["simple-assault"],
+        >= 900 and < 1000 => ByKey["arson"],
+        >= 1400 and < 1500 => ByKey["vandalism"],
+        >= 1800 and < 1900 => ByKey["drugs"],
+        // "Discharging a firearm in the city limits": a written police report of an unlawful discharge, which the
+        // city counts as a crime. Not the same as MPD's shots-fired calls (ShotSpotter and 911 calls, unconfirmed).
+        2619 => ByKey["weapons"],
+        _ => ByKey["other"]
+    };
+
     /// <summary>Maps one feed row to a group from its own category, offense and type fields.</summary>
     public static CrimeGroup Classify(string? offenseCategory, string? offense, string? type)
     {

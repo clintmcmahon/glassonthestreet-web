@@ -65,6 +65,20 @@ public class SyncStatusService(GlassOnTheStreetContext db) : ISyncStatusService
         await db.SaveChangesAsync(cancellationToken);
     }
 
+    public async Task RecordStPaulSyncAsync(CancellationToken cancellationToken = default)
+    {
+        var status = await LoadOrCreateAsync(cancellationToken);
+        status.StPaulLastSyncedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task RecordStPaulFeedEditedAsync(DateTime editedAtUtc, CancellationToken cancellationToken = default)
+    {
+        var status = await LoadOrCreateAsync(cancellationToken);
+        status.StPaulFeedLastEditedAt = editedAtUtc;
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
     private async Task<SyncStatus> LoadOrCreateAsync(CancellationToken cancellationToken)
     {
         var status = await GetStatusAsync(cancellationToken);

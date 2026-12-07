@@ -30,4 +30,10 @@ public class SyncStatus
     // When the city last republished its crime feed (the layer's dataLastEditDate). When this stops moving, the
     // sync still succeeds but has nothing new to import, which is a problem on the city's side, not ours.
     public DateTime? FeedLastEditedAt { get; set; }
+
+    // St. Paul's feed is synced in the same run but tracked on its own, so one city's outage doesn't make the
+    // other's data look stale. Failures share LastError above; each step's name says which city it was.
+    public DateTime? StPaulLastSyncedAt { get; set; }
+
+    public DateTime? StPaulFeedLastEditedAt { get; set; }
 }
