@@ -1,0 +1,13 @@
+@using GlassOnTheStreet.Web.Infrastructure
+@* Minneapolis / St. Paul tabs for a page both cities have. The model is the page's path without the city prefix
+   ("/crime"); the current city comes from ViewData["City"], Minneapolis when it's unset. *@
+@model string
+@{
+    var current = ViewData["City"] as CityInfo ?? CityInfo.Minneapolis;
+}
+<nav class="date-presets" aria-label="City" style="margin: 0.25rem 0 0.9rem;">
+    @foreach (var c in CityInfo.All)
+    {
+        <a class="tab-toggle@(c.City == current.City ? " active" : "")" href="@(c.PathPrefix + Model)" aria-current="@(c.City == current.City ? "page" : null)">@c.Name</a>
+    }
+</nav>

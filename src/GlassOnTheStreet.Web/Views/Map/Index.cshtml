@@ -10,6 +10,7 @@
     var gap = Model.ReportingGap;
     var city = Model.CityOrDefault;
     var isStPaul = city.City == GlassOnTheStreet.Web.Models.City.StPaul;
+    ViewData["City"] = city;
 
     var mapboxStyle = Configuration["Mapbox:StyleUrl"] is { Length: > 0 } custom ? custom : "mapbox://styles/mapbox/light-v11";
     var mapConfig = JsonSerializer.Serialize(new { token = Configuration["Mapbox:AccessToken"], style = mapboxStyle, city = city.Slug, center = city.Center });
@@ -40,12 +41,7 @@
 <div class="page" style="padding-bottom: 1.5rem;">
     <p class="kicker">The map</p>
     <h1 style="font-size: 1.9rem;">@city.Name crime map: car break-ins and every other offense</h1>
-    <nav class="date-presets" aria-label="City" style="margin: 0.25rem 0 0.9rem;">
-        @foreach (var c in CityInfo.All)
-        {
-            <a class="tab-toggle@(c.City == city.City ? " active" : "")" href="@c.MapPath" aria-current="@(c.City == city.City ? "page" : null)">@c.Name</a>
-        }
-    </nav>
+    <partial name="_CitySwitch" model="@("/map")" />
     <p class="lede" style="font-size: 1rem;">
         Each circle is a city block, shaded by how many @city.Unit @city.Police recorded there in the period you pick. Nearby blocks group
         into larger circles you can click to zoom. Hover any circle for the numbers. The map shows Minneapolis and St. Paul together;
@@ -144,10 +140,16 @@
         {
             <text>Counts are MPD offenses only, reported crimes only, and shots-fired calls are kept apart from crimes.</text>
         }
-        Resident reports are the blue and black dots and are never added to the counts. See the <a asp-controller="Methodology" asp-action="Index">methodology</a>@(isStPaul ? "." : "")
-        @if (!isStPaul)
+        Resident reports are the blue and black dots and are never added to the counts.
+        @if (isStPaul)
         {
-            <text>or look up <a asp-controller="Near" asp-action="Index">crime near an address</a>.</text>
+            <text>See the <a asp-controller="Methodology" asp-action="Index" asp-fragment="st-paul">methodology</a>, St. Paul's
+            <a href="/st-paul/crime">crime statistics</a> or its <a href="/st-paul/trends">car break-in trends</a>.</text>
+        }
+        else
+        {
+            <text>See the <a asp-controller="Methodology" asp-action="Index">methodology</a>
+            or look up <a asp-controller="Near" asp-action="Index">crime near an address</a>.</text>
         }
     </p>
 

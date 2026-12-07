@@ -135,7 +135,10 @@
     g.appendChild(clone);
 
     var source = el("text", { x: pad, y: outH - pad + 2, "font-family": "Manrope, Arial, sans-serif", "font-size": 11, fill: SOFT }, out);
-    source.textContent = "Source: Minneapolis Police Department open data, via " + location.host + location.pathname;
+    // St. Paul pages set data-source on #trends; everything else is MPD data.
+    var page = document.getElementById("trends");
+    var feed = (page && page.dataset.source) || "Minneapolis Police Department open data";
+    source.textContent = "Source: " + feed + ", via " + location.host + location.pathname;
 
     var xml = new XMLSerializer().serializeToString(out);
     var img = new Image();

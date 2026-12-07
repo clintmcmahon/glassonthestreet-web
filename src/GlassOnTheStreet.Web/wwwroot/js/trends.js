@@ -13,6 +13,11 @@
   var API = root.dataset.api || "/api/trends";
   var UNIT = root.dataset.unit || "reports";
   var ALL_PHRASE = root.dataset.allPhrase || "reports in these categories";
+  // St. Paul pages set these; Minneapolis pages leave them to the defaults.
+  var CITY = root.dataset.city || "";
+  var RECORDED = root.dataset.recorded || "MPD has recorded";
+  var COUNT_NOTE = root.dataset.countNote || "Offenses, counted per MPD's offense count.";
+  var AREA_LABEL = root.dataset.areaLabel || "Neighborhoods";
 
   var SVGNS = "http://www.w3.org/2000/svg";
   var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -473,7 +478,10 @@
       headers: ["Area"].concat(years.map(function (y) { return y + " (Jan 1 to " + monthDayLabel(data.through) + ")"; })),
       rows: list.map(function (a) { return [a.name].concat(a.counts); })
     };
-    if (list.length && list[0].ratePerThousand !== undefined) {
+    // Minneapolis areas carry a rate (sometimes null for a small neighborhood); St. Paul's are all null, since it has
+    // no population data yet, so it gets neither the rate columns nor the rank-by-rate toggle.
+    var hasRates = list.some(function (a) { return a.ratePerThousand !== undefined && a.ratePerThousand !== null; });
+    if (hasRates) {
       tables.areas.headers.push("Per 1,000 residents, " + years[cur], "Residents (2020)");
       tables.areas.rows = list.map(function (a, i) {
         return tables.areas.rows[i].concat([a.ratePerThousand === null ? "" : a.ratePerThousand, a.population === null ? "" : a.population]);
@@ -481,7 +489,7 @@
     }
     var sortBox = document.getElementById("areas-sort");
     if (sortBox) {
-      sortBox.hidden = !(list.length && list[0].ratePerThousand !== undefined);
+      sortBox.hidden = !hasRates;
       sortBox.querySelectorAll("[data-sort]").forEach(function (b) {
         var active = b.dataset.sort === state.sort;
         b.classList.toggle("is-active", active);
@@ -701,7 +709,7 @@
     var windowLabel = "Jan 1 to " + monthDayLabel(data.through);
 
     var table = htmlEl("table", "area-table groups-table", null, box);
-    htmlEl("caption", "groups-caption", windowLabel + ", " + data.scope + ". Offenses, counted per MPD's offense count.", table);
+    htmlEl("caption", "groups-caption", windowLabel + ", " + data.scope + ". " + COUNT_NOTE, table);
     var thead = htmlEl("thead", null, null, table);
     var hr = htmlEl("tr", null, null, thead);
     var cols = ["Group", String(years[cur]), String(years[cur - 1]), "Change from " + years[cur - 1]];
@@ -738,10 +746,12 @@
     htmlEl("td", null, formatChange(percentChange(total[cur], total[0])), totalRow);
     if (data.population) htmlEl("td", null, (Math.round(total[cur] * 10000 / data.population) / 10).toLocaleString("en-US"), totalRow);
 
-    var sep = htmlEl("tr", "near-sep", null, tbody);
-    var sepCell = htmlEl("td", null, "Not counted as crimes: calls and subsets of the offenses above", sep);
-    sepCell.colSpan = cols.length;
-    data.metrics.forEach(addRow);
+    if (data.metrics.length) {
+      var sep = htmlEl("tr", "near-sep", null, tbody);
+      var sepCell = htmlEl("td", null, "Not counted as crimes: calls and subsets of the offenses above", sep);
+      sepCell.colSpan = cols.length;
+      data.metrics.forEach(addRow);
+    }
 
     tables.groups = {
       headers: ["Group", "Counted as crime"].concat(years.map(function (y) { return y + " (" + windowLabel + ")"; })),
@@ -833,7 +843,7 @@
       wards.appendChild(o);
     });
     var hoods = document.createElement("optgroup");
-    hoods.label = "Neighborhoods";
+    hoods.label = AREA_LABEL;
     data.options.neighborhoods.forEach(function (name) {
       var o = document.createElement("option");
       o.value = "n:" + name;
@@ -854,7 +864,7 @@
     scope.push(state.category ? catOption.textContent.toLowerCase() + " " + UNIT : ALL_PHRASE);
     if (state.area) scope.push("in " + areaSelect.options[areaSelect.selectedIndex].textContent);
     el.textContent = "";
-    el.appendChild(document.createTextNode("Through " + monthDayLabel(data.through) + ", " + years[cur] + ", MPD has recorded "));
+    el.appendChild(document.createTextNode("Through " + monthDayLabel(data.through) + ", " + years[cur] + ", " + RECORDED + " "));
     htmlEl("strong", null, fmt(counts[cur]), el);
     el.appendChild(document.createTextNode(" " + scope.join(" ") + " since Jan 1"));
     var vsPrior = percentChange(counts[cur], counts[cur - 1]);
@@ -882,6 +892,8 @@
     var qs = queryString();
     root.classList.add("is-loading");
     syncUrl();
+    // The city goes to the API but not into the page's own URL: /st-paul/crime already says which city.
+    if (CITY) qs = (qs ? qs + "&" : "") + "city=" + encodeURIComponent(CITY);
     fetch(API + (qs ? "?" + qs : ""))
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(function (json) {

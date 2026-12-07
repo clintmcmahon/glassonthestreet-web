@@ -1,3 +1,6 @@
+using GlassOnTheStreet.Web.Infrastructure;
+using GlassOnTheStreet.Web.Models;
+
 namespace GlassOnTheStreet.Web.Services;
 
 public class CrimeStatsService(IncidentDataCache dataCache, IPopulationService population) : ICrimeStatsService
@@ -6,7 +9,7 @@ public class CrimeStatsService(IncidentDataCache dataCache, IPopulationService p
 
     public async Task<CrimeData> GetCrimeAsync(CrimeFilter filter, bool sortByRate = false, CancellationToken cancellationToken = default)
     {
-        var dataset = await dataCache.GetAsync(cancellationToken);
+        var dataset = await dataCache.GetAsync(filter.City, cancellationToken);
         return Compute(dataset, filter, sortByRate);
     }
 
@@ -133,6 +136,7 @@ public class CrimeStatsService(IncidentDataCache dataCache, IPopulationService p
         var ward = filter.Ward;
         var hourStart = through.AddDays(-364);
 
+        var city = filter.City;
         var monthly = years.Select(_ => new int?[12]).ToArray();
         for (var i = 0; i < years.Length; i++)
         {
@@ -196,22 +200,25 @@ public class CrimeStatsService(IncidentDataCache dataCache, IPopulationService p
             }
         }
 
+        // The population file is Minneapolis's (2020 Census by neighborhood and ward). St. Paul has none yet, so its
+        // residents stay 0 and every St. Paul rate comes out null rather than borrowing a Minneapolis ward's count.
+        var isMinneapolis = city == City.Minneapolis;
         int residents;
         string scopeLabel;
         if (neighborhood is not null)
         {
-            residents = population.ForNeighborhood(neighborhood) ?? 0;
+            residents = isMinneapolis ? population.ForNeighborhood(neighborhood) ?? 0 : 0;
             scopeLabel = neighborhood;
         }
         else if (ward is not null)
         {
-            residents = population.ForWard(ward.Value) ?? 0;
+            residents = isMinneapolis ? population.ForWard(ward.Value) ?? 0 : 0;
             scopeLabel = $"Ward {ward}";
         }
         else
         {
-            residents = population.CityTotal;
-            scopeLabel = "Minneapolis";
+            residents = isMinneapolis ? population.CityTotal : 0;
+            scopeLabel = CityInfo.For(city).Name;
         }
 
         var minimum = neighborhood is not null ? population.MinimumForRate : 1;
@@ -222,17 +229,20 @@ public class CrimeStatsService(IncidentDataCache dataCache, IPopulationService p
             var group = CrimeGroups.All[index];
             var counts = groupCounts[index];
             return new GroupRow(
-                group.Key, group.Label, group.Definition, group.IsCrime, counts,
+                group.Key, group.Label, CrimeGroups.DefinitionFor(group, city), group.IsCrime, counts,
                 currentIndex > 0 ? Pct(counts[currentIndex], counts[currentIndex - 1]) : null,
                 currentIndex > 0 ? Pct(counts[currentIndex], counts[0]) : null,
                 Rate(counts[currentIndex], residents, minimum));
         }
 
-        var groups = Enumerable.Range(0, CrimeGroups.All.Count).Where(i => CrimeGroups.All[i].IsCrime).Select(ToRow).ToList();
-        var metrics = Enumerable.Range(0, CrimeGroups.All.Count).Where(i => !CrimeGroups.All[i].IsCrime).Select(ToRow).ToList();
+        // A group the city doesn't publish is left out, unless rows turned up in it anyway: the table must add up to the total.
+        var shown = Enumerable.Range(0, CrimeGroups.All.Count)
+            .Where(i => CrimeGroups.AppliesTo(CrimeGroups.All[i], city) || groupCounts[i].Any(c => c > 0)).ToList();
+        var groups = shown.Where(i => CrimeGroups.All[i].IsCrime).Select(ToRow).ToList();
+        var metrics = shown.Where(i => !CrimeGroups.All[i].IsCrime).Select(ToRow).ToList();
 
-        var neighborhoods = RankAreas(dataset, groupKey, years, byNeighborhood: true, take: TopAreaCount, sortByRate);
-        var wards = RankAreas(dataset, groupKey, years, byNeighborhood: false, take: null, sortByRate);
+        var neighborhoods = RankAreas(dataset, groupKey, years, byNeighborhood: true, take: TopAreaCount, sortByRate, city);
+        var wards = RankAreas(dataset, groupKey, years, byNeighborhood: false, take: null, sortByRate, city);
 
         return new CrimeData(
             years, currentYear, through, monthly, samePeriod, neighborhoods, wards, groups, metrics,
@@ -240,10 +250,15 @@ public class CrimeStatsService(IncidentDataCache dataCache, IPopulationService p
             dataset.NeighborhoodNames, dataset.Wards);
     }
 
-    /// <summary>Same-period counts per area (ignoring any area filter), ranked by count or by rate.</summary>
+    /// <summary>
+    /// Same-period counts per area (ignoring any area filter), ranked by count or by rate. St. Paul areas get no
+    /// residents (so no rate) and no URL: their pages don't exist yet.
+    /// </summary>
     private List<AreaTrend> RankAreas(
-        IncidentDataset dataset, string? groupKey, int[] years, bool byNeighborhood, int? take, bool sortByRate = false)
+        IncidentDataset dataset, string? groupKey, int[] years, bool byNeighborhood, int? take, bool sortByRate = false,
+        City city = City.Minneapolis)
     {
+        var isMinneapolis = city == City.Minneapolis;
         var through = dataset.Through;
         var groupIndex = groupKey is null ? -1 : CrimeGroups.IndexOf(groupKey);
         var isCrime = CrimeGroups.All.Select(g => g.IsCrime).ToArray();
@@ -284,14 +299,15 @@ public class CrimeStatsService(IncidentDataCache dataCache, IPopulationService p
 
         var trends = counts.Select(kv =>
         {
-            var residents = byNeighborhood
-                ? population.ForNeighborhood(kv.Key)
+            var residents = !isMinneapolis ? null
+                : byNeighborhood ? population.ForNeighborhood(kv.Key)
                 : population.ForWard(int.Parse(kv.Key.Split(' ')[1]));
             var minimum = byNeighborhood ? population.MinimumForRate : 1;
             var perYear = kv.Value;
             var prior = currentIndex > 0 ? perYear[currentIndex - 1] : 0;
             double? change = prior == 0 ? null : Math.Round((perYear[currentIndex] - prior) / (double)prior * 100, 1);
-            var url = byNeighborhood ? $"/neighborhoods/{AreaSlug.For(kv.Key)}" : $"/wards/{kv.Key.Split(' ')[1]}";
+            var url = !isMinneapolis ? null
+                : byNeighborhood ? $"/neighborhoods/{AreaSlug.For(kv.Key)}" : $"/wards/{kv.Key.Split(' ')[1]}";
             return new AreaTrend(kv.Key, perYear, change, url,
                 residents is { } r ? Rate(perYear[currentIndex], r, minimum) : null, residents);
         });

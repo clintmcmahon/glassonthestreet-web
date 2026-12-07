@@ -13,7 +13,7 @@ public class TrendsService(IncidentDataCache incidents, IMemoryCache cache) : IT
     private const int TopAreaCount = 10;
     private const int RelatedAreaCount = 6;
     private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(30);
-    private const string CacheKey = "trends-dataset";
+    private static string CacheKey(City city) => city == City.Minneapolis ? "trends-dataset" : $"trends-dataset-{city}";
 
     private readonly record struct Row(DateOnly Date, IncidentType Type, string? Neighborhood, int? Ward, TimeOfDay? TimeOfDay, int Count);
 
@@ -21,13 +21,13 @@ public class TrendsService(IncidentDataCache incidents, IMemoryCache cache) : IT
 
     public async Task<TrendsData> GetTrendsAsync(TrendFilter filter, CancellationToken cancellationToken = default)
     {
-        var dataset = await LoadAsync(cancellationToken);
+        var dataset = await LoadAsync(filter.City, cancellationToken);
         return Compute(dataset.Rows, filter, dataset.Through);
     }
 
     public async Task<AreaPageData?> GetNeighborhoodAsync(string slug, CancellationToken cancellationToken = default)
     {
-        var dataset = await LoadAsync(cancellationToken);
+        var dataset = await LoadAsync(City.Minneapolis, cancellationToken);
         if (!dataset.NeighborhoodBySlug.TryGetValue(slug.ToLowerInvariant(), out var name))
         {
             return null;
@@ -51,7 +51,7 @@ public class TrendsService(IncidentDataCache incidents, IMemoryCache cache) : IT
         var related = (sameWard.Count > 1 ? sameWard : rankings)
             .Where(a => a.Name != name)
             .Take(RelatedAreaCount)
-            .Select(a => new RelatedArea(a.Name, a.Url, a.Counts[^1]))
+            .Select(a => new RelatedArea(a.Name, a.Url!, a.Counts[^1]))
             .ToList();
 
         return BuildPage("neighborhood", name, AreaSlug.For(name), NeighborhoodUrl(name), areaRows, trends, rank, rankings.Count, ward, related);
@@ -59,7 +59,7 @@ public class TrendsService(IncidentDataCache incidents, IMemoryCache cache) : IT
 
     public async Task<AreaPageData?> GetWardAsync(int ward, CancellationToken cancellationToken = default)
     {
-        var dataset = await LoadAsync(cancellationToken);
+        var dataset = await LoadAsync(City.Minneapolis, cancellationToken);
         var all = dataset.Rows;
         var areaRows = all.Where(r => r.Ward == ward).ToArray();
         if (areaRows.Length == 0)
@@ -72,7 +72,7 @@ public class TrendsService(IncidentDataCache incidents, IMemoryCache cache) : IT
         var rank = rankings.FindIndex(a => a.Name == $"Ward {ward}") + 1;
 
         var related = RankAreas(areaRows.Where(r => r.Neighborhood is not null), r => r.Neighborhood!, NeighborhoodUrl, trends.Years, DatePredicate(trends.Through), RelatedAreaCount + 4)
-            .Select(a => new RelatedArea(a.Name, a.Url, a.Counts[^1]))
+            .Select(a => new RelatedArea(a.Name, a.Url!, a.Counts[^1]))
             .ToList();
 
         return BuildPage("ward", $"Ward {ward}", $"ward-{ward}", WardUrl(ward), areaRows, trends, rank, rankings.Count, ward, related);
@@ -80,7 +80,7 @@ public class TrendsService(IncidentDataCache incidents, IMemoryCache cache) : IT
 
     public async Task<AreaIndexData> GetAreaIndexAsync(CancellationToken cancellationToken = default)
     {
-        var dataset = await LoadAsync(cancellationToken);
+        var dataset = await LoadAsync(City.Minneapolis, cancellationToken);
         var all = dataset.Rows;
         var trends = Compute(all, new TrendFilter(null, null, null), dataset.Through);
         var matches = DatePredicate(trends.Through);
@@ -139,6 +139,12 @@ public class TrendsService(IncidentDataCache incidents, IMemoryCache cache) : IT
 
     private static string WardUrl(int ward) => $"/wards/{ward}";
 
+    // Area pages exist only for Minneapolis so far; St. Paul's rankings list their districts and wards without links.
+    private static Func<string, string?> NeighborhoodUrlIn(City city) => city == City.Minneapolis ? NeighborhoodUrl : _ => null;
+
+    private static Func<string, string?> WardUrlIn(City city) =>
+        city == City.Minneapolis ? name => WardUrl(int.Parse(name.Split(' ')[1])) : _ => null;
+
     private static readonly string[] CarGroups = ["theft-from-vehicle", "vehicle-theft", "parts-theft", "vandalism"];
 
     private static IncidentType TypeOf(string groupKey) => groupKey switch
@@ -159,17 +165,17 @@ public class TrendsService(IncidentDataCache incidents, IMemoryCache cache) : IT
         _ => TimeOfDay.Overnight
     };
 
-    // The car categories are four of the full MPD feed's offense groups, so this is the
+    // The car categories are four of the city's offense groups, so this is the
     // same data (and the same offense counts) as the all-offense pages: the two can't
     // disagree. Filtered once and held for half an hour; the feed syncs daily.
-    private async Task<Dataset> LoadAsync(CancellationToken cancellationToken)
+    private async Task<Dataset> LoadAsync(City city, CancellationToken cancellationToken)
     {
-        if (cache.TryGetValue(CacheKey, out Dataset? cached) && cached is not null)
+        if (cache.TryGetValue(CacheKey(city), out Dataset? cached) && cached is not null)
         {
             return cached;
         }
 
-        var all = await incidents.GetAsync(cancellationToken);
+        var all = await incidents.GetAsync(city, cancellationToken);
         var carIndexes = CarGroups.Select(CrimeGroups.IndexOf).ToHashSet();
         var typeByIndex = CarGroups.ToDictionary(CrimeGroups.IndexOf, TypeOf);
 
@@ -179,7 +185,7 @@ public class TrendsService(IncidentDataCache incidents, IMemoryCache cache) : IT
             .ToArray();
 
         var dataset = new Dataset(rows, all.NeighborhoodBySlug, all.Through);
-        cache.Set(CacheKey, dataset, CacheDuration);
+        cache.Set(CacheKey(city), dataset, CacheDuration);
         return dataset;
     }
 
@@ -241,8 +247,8 @@ public class TrendsService(IncidentDataCache incidents, IMemoryCache cache) : IT
 
         // The area rankings answer "where", so they ignore the area filter
         // and respect only the category.
-        var neighborhoods = RankAreas(categoryRows.Where(r => r.Neighborhood is not null), r => r.Neighborhood!, NeighborhoodUrl, years, samePeriodOf, TopAreaCount);
-        var wards = RankAreas(categoryRows.Where(r => r.Ward is not null), r => $"Ward {r.Ward}", r => WardUrl(int.Parse(r.Split(' ')[1])), years, samePeriodOf, TopAreaCount);
+        var neighborhoods = RankAreas(categoryRows.Where(r => r.Neighborhood is not null), r => r.Neighborhood!, NeighborhoodUrlIn(filter.City), years, samePeriodOf, TopAreaCount);
+        var wards = RankAreas(categoryRows.Where(r => r.Ward is not null), r => $"Ward {r.Ward}", WardUrlIn(filter.City), years, samePeriodOf, TopAreaCount);
 
         var neighborhoodOptions = all.Where(r => r.Neighborhood is not null)
             .Select(r => r.Neighborhood!).Distinct().OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
@@ -252,7 +258,7 @@ public class TrendsService(IncidentDataCache incidents, IMemoryCache cache) : IT
     }
 
     private static List<AreaTrend> RankAreas(
-        IEnumerable<Row> rows, Func<Row, string> areaOf, Func<string, string> urlOf, int[] years,
+        IEnumerable<Row> rows, Func<Row, string> areaOf, Func<string, string?> urlOf, int[] years,
         Func<DateOnly, bool> samePeriod, int? take)
     {
         var currentIndex = years.Length - 1;

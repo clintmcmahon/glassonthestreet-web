@@ -1,7 +1,10 @@
+using GlassOnTheStreet.Web.Models;
+
 namespace GlassOnTheStreet.Web.Services;
 
 /// <param name="Group">A CrimeGroups key; null means all crimes (the non-crime metrics are never included).</param>
-public record CrimeFilter(string? Group, string? Neighborhood, int? Ward);
+/// <param name="Neighborhood">A Minneapolis neighborhood, or a St. Paul district council.</param>
+public record CrimeFilter(string? Group, string? Neighborhood, int? Ward, City City = City.Minneapolis);
 
 /// <param name="Counts">Same-period count for each year, aligned with CrimeData.Years.</param>
 /// <param name="RatePerThousand">This year's count per 1,000 residents of the scope; null when residents are unknown.</param>
@@ -14,7 +17,8 @@ public record GroupRow(
 /// <param name="Groups">Every crime group within the neighborhood/ward scope, ignoring the group filter.</param>
 /// <param name="Metrics">Shots-fired calls, gunshot victims and other rows that aren't counted as crimes.</param>
 /// <param name="HourWeekday">Offense counts for the last 12 months: [weekday 0 = Monday][hour 0-23].</param>
-/// <param name="RatePerThousand">This year's count per 1,000 residents of the scope.</param>
+/// <param name="RatePerThousand">This year's count per 1,000 residents of the scope; null in St. Paul, which has no population data yet.</param>
+/// <param name="Population">Residents of the scope; 0 when unknown (all of St. Paul for now).</param>
 public record CrimeData(
     int[] Years,
     int CurrentYear,

@@ -30,10 +30,12 @@ public class SitemapController(IConfiguration configuration, ITrendsService tren
             new SitemapEntry("/map", "daily", now),
             new SitemapEntry("/st-paul/map", "daily", now),
             new SitemapEntry("/trends", "daily", now),
+            new SitemapEntry("/st-paul/trends", "daily", now),
             new SitemapEntry("/report", "monthly", null),
             new SitemapEntry("/privacy", "monthly", null),
             new SitemapEntry("/neighborhoods", "daily", now),
             new SitemapEntry("/crime", "daily", now),
+            new SitemapEntry("/st-paul/crime", "daily", now),
             new SitemapEntry("/near", "monthly", null),
             new SitemapEntry("/compare", "monthly", null),
             new SitemapEntry("/weekly", "weekly", now),
@@ -56,9 +58,9 @@ public class SitemapController(IConfiguration configuration, ITrendsService tren
 
         // Every ward and neighborhood page with enough data to be worth indexing
         // (the page itself marks thinner ones noindex).
-        foreach (var area in areas.Wards.Concat(areas.Neighborhoods).Where(a => a.Counts.Sum() >= 30))
+        foreach (var area in areas.Wards.Concat(areas.Neighborhoods).Where(a => a.Url is not null && a.Counts.Sum() >= 30))
         {
-            entries.Add(new SitemapEntry(area.Url, "daily", now));
+            entries.Add(new SitemapEntry(area.Url!, "daily", now));
         }
 
         var sb = new StringBuilder();
