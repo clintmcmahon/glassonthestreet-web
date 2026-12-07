@@ -309,9 +309,10 @@
       '<div class="mp-big">' + fmt(n) + " <span>" + esc(unit) + "</span></div>" +
       barsHtml(parseTop(p.t)) +
       '<div class="mp-foot">' + esc([m ? m.source : "", periodText(p.c)].filter(Boolean).join(", ")) + "</div>";
-    // Neighborhood pages exist for Minneapolis only so far.
-    if (withLink && p.h && p.c !== "st-paul") {
-      html += '<div class="mp-links"><a href="/neighborhoods/' + esc(slug(p.h)) + '">Open ' + esc(p.h) + " page</a></div>";
+    // St. Paul's district pages live under /st-paul/neighborhoods/.
+    if (withLink && p.h) {
+      var prefix = p.c === "st-paul" ? "/st-paul" : "";
+      html += '<div class="mp-links"><a href="' + prefix + "/neighborhoods/" + esc(slug(p.h)) + '">Open ' + esc(p.h) + " page</a></div>";
     }
     return html;
   }

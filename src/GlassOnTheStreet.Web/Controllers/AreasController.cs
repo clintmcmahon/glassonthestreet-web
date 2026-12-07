@@ -1,3 +1,4 @@
+using GlassOnTheStreet.Web.Infrastructure;
 using GlassOnTheStreet.Web.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -6,20 +7,41 @@ namespace GlassOnTheStreet.Web.Controllers;
 /// <summary>
 /// One server-rendered page per neighborhood and ward. Each carries its own
 /// real numbers in the HTML, so it can answer a search like "car break-ins
-/// in Whittier" and be read by crawlers that don't run JavaScript.
+/// in Whittier" and be read by crawlers that don't run JavaScript. St. Paul's
+/// live under /st-paul/: its 17 district councils at /st-paul/neighborhoods/{slug}
+/// and its 7 wards at /st-paul/wards/{n}.
 /// </summary>
 public class AreasController(ITrendsService trendsService, ICrimeStatsService crimeStats) : Controller
 {
     [HttpGet("neighborhoods")]
-    public async Task<IActionResult> Index(CancellationToken cancellationToken)
-    {
-        return View(await trendsService.GetAreaIndexAsync(cancellationToken));
-    }
+    public Task<IActionResult> Index(CancellationToken cancellationToken) => IndexAsync(CityInfo.Minneapolis, cancellationToken);
+
+    [HttpGet("st-paul/neighborhoods")]
+    public Task<IActionResult> StPaulIndex(CancellationToken cancellationToken) => IndexAsync(CityInfo.StPaul, cancellationToken);
 
     [HttpGet("neighborhoods/{slug}")]
-    public async Task<IActionResult> Neighborhood(string slug, CancellationToken cancellationToken)
+    public Task<IActionResult> Neighborhood(string slug, CancellationToken cancellationToken) =>
+        NeighborhoodAsync(CityInfo.Minneapolis, slug, cancellationToken);
+
+    [HttpGet("st-paul/neighborhoods/{slug}")]
+    public Task<IActionResult> StPaulNeighborhood(string slug, CancellationToken cancellationToken) =>
+        NeighborhoodAsync(CityInfo.StPaul, slug, cancellationToken);
+
+    [HttpGet("wards/{ward:int}")]
+    public Task<IActionResult> Ward(int ward, CancellationToken cancellationToken) => WardAsync(CityInfo.Minneapolis, ward, cancellationToken);
+
+    [HttpGet("st-paul/wards/{ward:int}")]
+    public Task<IActionResult> StPaulWard(int ward, CancellationToken cancellationToken) => WardAsync(CityInfo.StPaul, ward, cancellationToken);
+
+    private async Task<IActionResult> IndexAsync(CityInfo city, CancellationToken cancellationToken)
     {
-        var page = await trendsService.GetNeighborhoodAsync(slug, cancellationToken);
+        ViewData["City"] = city;
+        return View("Index", await trendsService.GetAreaIndexAsync(city.City, cancellationToken));
+    }
+
+    private async Task<IActionResult> NeighborhoodAsync(CityInfo city, string slug, CancellationToken cancellationToken)
+    {
+        var page = await trendsService.GetNeighborhoodAsync(slug, city.City, cancellationToken);
         if (page is null)
         {
             return NotFound();
@@ -31,20 +53,21 @@ public class AreasController(ITrendsService trendsService, ICrimeStatsService cr
             return RedirectPermanent(page.Url);
         }
 
-        ViewData["Crime"] = await crimeStats.GetNeighborhoodSummaryAsync(slug, cancellationToken);
+        ViewData["City"] = city;
+        ViewData["Crime"] = await crimeStats.GetNeighborhoodSummaryAsync(slug, city.City, cancellationToken);
         return View("Detail", page);
     }
 
-    [HttpGet("wards/{ward:int}")]
-    public async Task<IActionResult> Ward(int ward, CancellationToken cancellationToken)
+    private async Task<IActionResult> WardAsync(CityInfo city, int ward, CancellationToken cancellationToken)
     {
-        var page = await trendsService.GetWardAsync(ward, cancellationToken);
+        var page = await trendsService.GetWardAsync(ward, city.City, cancellationToken);
         if (page is null)
         {
             return NotFound();
         }
 
-        ViewData["Crime"] = await crimeStats.GetWardSummaryAsync(ward, cancellationToken);
+        ViewData["City"] = city;
+        ViewData["Crime"] = await crimeStats.GetWardSummaryAsync(ward, city.City, cancellationToken);
         return View("Detail", page);
     }
 }

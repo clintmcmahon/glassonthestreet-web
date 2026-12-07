@@ -1,4 +1,5 @@
 @using System.Globalization
+@using GlassOnTheStreet.Web.Infrastructure
 @using GlassOnTheStreet.Web.Services
 @inject IConfiguration Configuration
 @model GlassOnTheStreet.Web.Services.AreaIndexData
@@ -7,11 +8,20 @@
     var year = Model.Years[^1];
     var through = Model.Through.ToString("MMM d", CultureInfo.InvariantCulture);
 
-    ViewData["Title"] = "Car Break-Ins by Minneapolis Neighborhood | Glass on the Street";
-    ViewData["Description"] = $"Car break-in, auto theft and vandalism reports for all {Model.Neighborhoods.Count} Minneapolis neighborhoods and 13 wards, {year} so far versus last year. MPD data back to 2019.";
+    // /neighborhoods (Minneapolis, copy unchanged) or /st-paul/neighborhoods (St. Paul's district councils).
+    var city = ViewData["City"] as CityInfo ?? CityInfo.Minneapolis;
+    var isStPaul = city.City == GlassOnTheStreet.Web.Models.City.StPaul;
+    var path = city.PathPrefix + "/neighborhoods";
+
+    ViewData["Title"] = isStPaul
+        ? "Car Break-Ins by St. Paul District | Glass on the Street"
+        : "Car Break-Ins by Minneapolis Neighborhood | Glass on the Street";
+    ViewData["Description"] = isStPaul
+        ? $"Car break-in, auto theft and vandalism incidents for all {Model.Neighborhoods.Count} St. Paul district councils and {Model.Wards.Count} wards, {year} so far versus last year. St. Paul police data back to 2019."
+        : $"Car break-in, auto theft and vandalism reports for all {Model.Neighborhoods.Count} Minneapolis neighborhoods and 13 wards, {year} so far versus last year. MPD data back to 2019.";
 
     string Change(double? pct) => pct is null ? "" : $"{(pct >= 0 ? "up" : "down")} {Math.Abs(Math.Round(pct.Value)).ToString("0", CultureInfo.InvariantCulture)}%";
-    var breadcrumbJson = StructuredData.Breadcrumbs(baseUrl, ("Home", "/"), ("Neighborhoods and wards", "/neighborhoods"));
+    var breadcrumbJson = StructuredData.Breadcrumbs(baseUrl, ("Home", "/"), (isStPaul ? "Districts and wards" : "Neighborhoods and wards", path));
 }
 
 @section StructuredData {
@@ -19,12 +29,26 @@
 }
 
 <div class="page">
-    <p class="kicker">Minneapolis</p>
-    <h1 class="display" style="font-size: 2.2rem; max-width: 760px;">Car break-ins by Minneapolis neighborhood and ward</h1>
+    <p class="kicker">@city.Name</p>
+    <h1 class="display" style="font-size: 2.2rem; max-width: 760px;">Car break-ins by @city.Name @(isStPaul ? "district" : "neighborhood") and ward</h1>
+    <partial name="_CitySwitch" model="@("/neighborhoods")" />
     <p class="lede" style="max-width: 720px;">
-        Reports of theft from vehicles, vehicle theft, parts theft and property damage from Minneapolis Police
-        Department data, Jan 1 to @through, @year, compared with the same period of @(year - 1).
-        Pick a place for its year-by-year history back to 2019.
+        @if (isStPaul)
+        {
+            <text>
+                Incidents of theft from autos, auto theft, auto parts theft and criminal damage from St. Paul Police Department data,
+                Jan 1 to @through, @year, compared with the same period of @(year - 1). Districts are St. Paul's 17 district councils.
+                Pick a place for its year-by-year history back to 2019.
+            </text>
+        }
+        else
+        {
+            <text>
+                Reports of theft from vehicles, vehicle theft, parts theft and property damage from Minneapolis Police
+                Department data, Jan 1 to @through, @year, compared with the same period of @(year - 1).
+                Pick a place for its year-by-year history back to 2019.
+            </text>
+        }
     </p>
 
     <section class="trends-card" aria-labelledby="wards-title">
@@ -46,10 +70,10 @@
     </section>
 
     <section class="trends-card" aria-labelledby="hoods-title">
-        <h2 id="hoods-title" class="trends-card-title">Neighborhoods</h2>
-        <p class="trends-card-sub">Most reports first.</p>
+        <h2 id="hoods-title" class="trends-card-title">@(isStPaul ? "Districts" : "Neighborhoods")</h2>
+        <p class="trends-card-sub">Most @(isStPaul ? "incidents" : "reports") first.</p>
         <table class="area-table">
-            <thead><tr><th>Neighborhood</th><th>@year</th><th>@(year - 1)</th><th>Change</th></tr></thead>
+            <thead><tr><th>@(isStPaul ? "District" : "Neighborhood")</th><th>@year</th><th>@(year - 1)</th><th>Change</th></tr></thead>
             <tbody>
                 @foreach (var hood in Model.Neighborhoods)
                 {
@@ -64,9 +88,20 @@
         </table>
     </section>
 
+    @if (isStPaul)
+    {
+        <p class="field-hint" style="margin-top: 1.5rem;">
+            Source: this site's import of St. Paul Police Department open data, one incident per case. Counts are raw totals, not
+            adjusted for population, and "property damage / vandalism" is St. Paul's criminal damage, which isn't vehicle-specific.
+            <a href="/st-paul/trends">Explore the full trends dashboard</a> or read <a asp-controller="Methodology" asp-action="Index" asp-fragment="st-paul">the methodology</a>.
+        </p>
+    }
+    else
+    {
     <p class="field-hint" style="margin-top: 1.5rem;">
         Source: this site's import of Minneapolis Police Department open data. Counts are raw totals, not adjusted for
         population, and "property damage / vandalism" is MPD's own category and isn't vehicle-specific.
         <a asp-controller="Trends" asp-action="Index">Explore the full trends dashboard</a>.
     </p>
+    }
 </div>

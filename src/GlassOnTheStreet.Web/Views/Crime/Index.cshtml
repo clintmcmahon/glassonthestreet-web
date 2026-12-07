@@ -78,7 +78,7 @@
         <p class="field-hint">
             This page covers every offense type St. Paul publishes. For car break-ins and auto theft, see
             <a href="/st-paul/trends">St. Paul's car break-in trends</a> or <a href="/st-paul/map">the map</a>.
-            Bulletins, neighborhood pages and crime near an address cover Minneapolis only for now.
+            Browse <a href="/st-paul/neighborhoods">every district and ward</a>. Bulletins and crime near an address cover Minneapolis only for now.
         </p>
     }
     else
@@ -287,7 +287,7 @@
                         @foreach (var area in list)
                         {
                             <tr>
-                                <td>@if (area.Url is not null) { <a href="@area.Url">@area.Name</a> } else { @area.Name }</td>
+                                <td><a href="@area.Url">@area.Name</a></td>
                                 @foreach (var count in area.Counts) { <td>@count.Format()</td> }
                                 @if (!isStPaul) { <td>@(area.RatePerThousand?.ToString("N1", CultureInfo.InvariantCulture))</td> }
                             </tr>

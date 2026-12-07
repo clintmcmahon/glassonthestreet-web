@@ -7,9 +7,9 @@ public record TrendFilter(IncidentType? Category, string? Neighborhood, int? War
 
 /// <param name="Counts">Same-period count for each year, aligned with TrendsData.Years.</param>
 /// <param name="ChangeVsPrior">Percent change of the current year vs the prior year; null when the prior count is zero.</param>
-/// <param name="Url">The area's own page, e.g. /neighborhoods/whittier; null in St. Paul, whose area pages don't exist yet.</param>
+/// <param name="Url">The area's own page, e.g. /neighborhoods/whittier or /st-paul/neighborhoods/payne-phalen.</param>
 /// <param name="RatePerThousand">This year's count per 1,000 residents; null when residents are unknown or too few.</param>
-public record AreaTrend(string Name, int[] Counts, double? ChangeVsPrior, string? Url, double? RatePerThousand = null, int? Population = null);
+public record AreaTrend(string Name, int[] Counts, double? ChangeVsPrior, string Url, double? RatePerThousand = null, int? Population = null);
 
 /// <param name="Monthly">Per year, 12 monthly counts; months after the data's end are null.</param>
 /// <param name="SamePeriod">Per year, the count from Jan 1 through the same month and day as Through.</param>
@@ -66,11 +66,11 @@ public interface ITrendsService
 {
     Task<TrendsData> GetTrendsAsync(TrendFilter filter, CancellationToken cancellationToken = default);
 
-    /// <summary>Null when no neighborhood has that slug.</summary>
-    Task<AreaPageData?> GetNeighborhoodAsync(string slug, CancellationToken cancellationToken = default);
+    /// <summary>Null when no neighborhood (in St. Paul, district council) has that slug.</summary>
+    Task<AreaPageData?> GetNeighborhoodAsync(string slug, City city = City.Minneapolis, CancellationToken cancellationToken = default);
 
     /// <summary>Null when the ward has no reports.</summary>
-    Task<AreaPageData?> GetWardAsync(int ward, CancellationToken cancellationToken = default);
+    Task<AreaPageData?> GetWardAsync(int ward, City city = City.Minneapolis, CancellationToken cancellationToken = default);
 
-    Task<AreaIndexData> GetAreaIndexAsync(CancellationToken cancellationToken = default);
+    Task<AreaIndexData> GetAreaIndexAsync(City city = City.Minneapolis, CancellationToken cancellationToken = default);
 }

@@ -1,3 +1,4 @@
+using GlassOnTheStreet.Web.Models;
 using System.Text;
 using GlassOnTheStreet.Web.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -20,7 +21,8 @@ public class SitemapController(IConfiguration configuration, ITrendsService tren
         var baseUrl = (configuration["Site:BaseUrl"] ?? $"{Request.Scheme}://{Request.Host}").TrimEnd('/');
         var now = DateTime.UtcNow;
 
-        var areas = await trendsService.GetAreaIndexAsync(cancellationToken);
+        var areas = await trendsService.GetAreaIndexAsync(cancellationToken: cancellationToken);
+        var stPaulAreas = await trendsService.GetAreaIndexAsync(City.StPaul, cancellationToken);
         var months = await monthlyReports.ListAsync(cancellationToken);
         var weeks = await weeklyReports.ListAsync(cancellationToken: cancellationToken);
 
@@ -34,6 +36,7 @@ public class SitemapController(IConfiguration configuration, ITrendsService tren
             new SitemapEntry("/report", "monthly", null),
             new SitemapEntry("/privacy", "monthly", null),
             new SitemapEntry("/neighborhoods", "daily", now),
+            new SitemapEntry("/st-paul/neighborhoods", "daily", now),
             new SitemapEntry("/crime", "daily", now),
             new SitemapEntry("/st-paul/crime", "daily", now),
             new SitemapEntry("/near", "monthly", null),
@@ -58,9 +61,9 @@ public class SitemapController(IConfiguration configuration, ITrendsService tren
 
         // Every ward and neighborhood page with enough data to be worth indexing
         // (the page itself marks thinner ones noindex).
-        foreach (var area in areas.Wards.Concat(areas.Neighborhoods).Where(a => a.Url is not null && a.Counts.Sum() >= 30))
+        foreach (var area in new[] { areas, stPaulAreas }.SelectMany(a => a.Wards.Concat(a.Neighborhoods)).Where(a => a.Counts.Sum() >= 30))
         {
-            entries.Add(new SitemapEntry(area.Url!, "daily", now));
+            entries.Add(new SitemapEntry(area.Url, "daily", now));
         }
 
         var sb = new StringBuilder();

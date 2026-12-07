@@ -182,14 +182,15 @@ public class StPaulSiteTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TheStPaulSummaryListsItsDistrictsWithoutLinksToPagesThatDoNotExistYet()
+    public async Task TheStPaulSummaryLinksItsDistrictsAndWardsToTheirStPaulPages()
     {
         var summary = await JsonAsync(await factory.NewClient().GetAsync("/api/map/summary?group=car&range=30&city=st-paul"));
 
         Assert.Equal(2, summary.GetProperty("total").GetInt32());
         var district = summary.GetProperty("neighborhoods").EnumerateArray().Single();
         Assert.Equal("West Seventh", district.GetProperty("name").GetString());
-        Assert.Equal(JsonValueKind.Null, district.GetProperty("url").ValueKind);
+        Assert.Equal("/st-paul/neighborhoods/west-seventh", district.GetProperty("url").GetString());
+        Assert.Equal("/st-paul/wards/2", summary.GetProperty("wards").EnumerateArray().Single().GetProperty("url").GetString());
     }
 
     [Fact]
